@@ -79,6 +79,7 @@ final class StatusItemController: NSObject {
         guard let button = statusItem.button else { return }
         let menu = NSMenu()
         menu.addItem(menuItem("Open Dashboard", #selector(openDashboardAction)))
+        menu.addItem(menuItem("Copilot", #selector(openCopilotAction)))
         menu.addItem(menuItem("Browser dashboard (complete)", #selector(openWebAction)))
         menu.addItem(.separator())
         if let release = updater.availableRelease {
@@ -108,6 +109,7 @@ final class StatusItemController: NSObject {
     @objc private func openDashboardAction() { actions.openDashboard() }
     @objc private func openSettingsAction() { actions.openSettings() }
     @objc private func openUpdatesAction() { actions.openUpdates() }
+    @objc private func openCopilotAction() { actions.openCopilot() }
     @objc private func openWebAction() { actions.openWeb() }
     @objc private func restartServerAction() { actions.restartServer() }
     @objc private func quitAction() { actions.quit() }
@@ -123,7 +125,7 @@ final class StatusItemController: NSObject {
 
 @MainActor
 final class DashboardWindowController: NSWindowController {
-    init(store: Store, actions: AppActions) {
+    init(store: Store, actions: AppActions, copilot: CopilotViewModel) {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1440, height: 900),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -138,7 +140,7 @@ final class DashboardWindowController: NSWindowController {
         window.isReleasedWhenClosed = false
         window.contentViewController = NSHostingController(
             rootView: AnyView(
-                RootView(store: store, actions: actions)
+                RootView(store: store, actions: actions, copilot: copilot)
             )
         )
         // The hosting controller adopts its fitting size (the view minimum), so

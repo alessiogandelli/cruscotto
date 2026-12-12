@@ -6,6 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let store: Store
     let actions = AppActions()
     let updater = Updater()
+    let copilot = CopilotViewModel()
 
     private var statusController: StatusItemController?
     private var dashboard: DashboardWindowController?
@@ -14,6 +15,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let launchDashboard: Bool
     private let checkUpdatesFlag: Bool
     private let installUpdateFlag: Bool
+    private let copilotPrompt: String?
+    private let snapshotDelay: Double
     private let snapshotPath: String?
     private let fullSnapshotPath: String?
     private let popoverSnapshotPath: String?
@@ -29,6 +32,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         var initialView: String?
         var checkUpdates = false
         var installUpdate = false
+        var openCopilot = false
+        var copilotPrompt: String?
+        var snapshotDelay: Double = 5
         var arguments = Array(CommandLine.arguments.dropFirst())
         while let argument = arguments.first {
             arguments.removeFirst()
@@ -69,16 +75,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             } else if argument == "--install-update" {
                 checkUpdates = true
                 installUpdate = true
+            } else if argument == "--copilot" {
+                openCopilot = true
+            } else if argument == "--copilot-prompt", let value = arguments.first {
+                copilotPrompt = value
+                openCopilot = true
+                arguments.removeFirst()
+            } else if argument.hasPrefix("--copilot-prompt=") {
+                copilotPrompt = String(argument.dropFirst("--copilot-prompt=".count))
+                openCopilot = true
+            } else if argument == "--snapshot-delay", let value = arguments.first {
+                snapshotDelay = Double(value) ?? 5
+                arguments.removeFirst()
             }
         }
         launchDashboard = (showDashboard || snapshot != nil)
         checkUpdatesFlag = checkUpdates
         installUpdateFlag = installUpdate
+        self.copilotPrompt = copilotPrompt
+        self.snapshotDelay = snapshotDelay
         snapshotPath = snapshot
         fullSnapshotPath = fullSnapshot
         popoverSnapshotPath = popoverSnapshot
         settingsSnapshotPath = settingsSnapshot
         store = Store(overrideURL: overrideURL)
+        if openCopilot {
+            store.copilotOpen = true
+        }
         if let initialView, let view = AppView(rawValue: initialView) {
             store.selectedView = view
         }
@@ -102,10 +125,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if launchDashboard {
             openDashboard()
         }
+        if let copilotPrompt {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+                guard let self else { return }
+                self.copilot.input = copilotPrompt
+                self.copilot.send(serverURL: self.store.serverURLString, rangeSeconds: self.store.range)
+            }
+        }
         if let snapshotPath {
             // Give the store time to complete the first polls, then capture the
             // window from inside the process (no Screen Recording permission).
-            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + snapshotDelay) { [weak self] in
                 self?.dashboard?.writeSnapshot(to: snapshotPath)
                 NSApp.terminate(nil)
             }
@@ -151,6 +181,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         actions.openDashboard = { [weak self] in self?.openDashboard() }
         actions.openSettings = { [weak self] in self?.openSettings() }
         actions.openUpdates = { [weak self] in self?.openUpdates() }
+        actions.openCopilot = { [weak self] in
+            self?.store.copilotOpen = true
+            self?.openDashboard()
+        }
         actions.openWeb = { [weak self] in
             guard let self, let url = URL(string: self.store.serverURLString + "/#/overview") else { return }
             NSWorkspace.shared.open(url)
@@ -165,7 +199,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func openDashboard() {
         if dashboard == nil {
-            dashboard = DashboardWindowController(store: store, actions: actions)
+            dashboard = DashboardWindowController(store: store, actions: actions, copilot: copilot)
         }
         dashboard?.show()
     }

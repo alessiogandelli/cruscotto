@@ -70,18 +70,25 @@ SwiftUI + Swift Charts, and it reads the same JSON endpoints from `server.py`.
 The server is unchanged, so the browser dashboard and the app can be used at the
 same time.
 
-Phase 1 ships the shell and the monitoring views:
+The app ships the shell, all seven views and the native Copilot:
 
 - **Menu bar**: `RAM 62% · 48°` next to a Mac mini symbol, updated every 5 s.
   Right-click for the menu; left-click for the popover with RAM, temperature,
   CPU, power, disk, network, health reasons and the top three processes. The
   menu has **Open Dashboard** (native), **Browser dashboard (complete)** (the
   same data in the browser), **Check for Updates…** and the server controls.
-- **Window**: Overview, Resources and Processes. Processes has search, category
-  filter, sortable columns, a server-side detail sheet, and opens at
-  1440x900 (minimum 1080x700). AI & Workloads, Storage & Network, Services and
-  History show a placeholder and arrive in phases 2 and 3. The Copilot stays in
-  the web dashboard on purpose.
+- **Window**: all seven views are native. Overview, AI & Workloads, Resources,
+  Processes, Storage & Network, Services and History & Diagnostics. Processes
+  has search, category filter, sortable columns and a server-side detail sheet;
+  Services has status filters and search; Storage & Network has volumes,
+  interfaces, Tailscale peers and the live destination table; History shows
+  peaks with the processes at each peak. The window opens at 1440x900 (minimum
+  1080x700).
+- **Copilot**: the chat panel lives inside the window (sparkles button or the
+  menu). It streams the local model through the server's SSE proxy, with Chat,
+  Explain and Diagnose modes, an optional Think toggle, Markdown and code
+  blocks, and Stop. The conversation stays in memory and is never sent
+  anywhere.
 
 The app is only a client. The server address is a setting (⌘,): loopback on the
 Mac mini, the Tailscale address on another Mac. The menu bar item is an
@@ -319,7 +326,7 @@ traffic.py          nettop per-socket counters, destinations, first-seen memory
 netinfo.py          ASN / organization / country / PTR lookups over DNS, cached
 ai.py               oMLX client, context builder, mode prompts, SSE passthrough
 server.py           stdlib HTTP server, JSON routes, chat proxy
-mac/                native SwiftUI menu bar app (Phase 1)
+mac/                native SwiftUI menu bar app
   Package.swift
   Sources/Cruscotto/ app shell, store, models, charts, views
   scripts/          build.sh, dev.sh, install-mini.sh, uninstall.sh, client.sh, release.sh

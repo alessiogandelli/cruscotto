@@ -3,6 +3,7 @@ import SwiftUI
 struct RootView: View {
     let store: Store
     let actions: AppActions
+    let copilot: CopilotViewModel
 
     private var content: some View {
         VStack(spacing: 0) {
@@ -27,9 +28,14 @@ struct RootView: View {
                     ResourcesView(store: store)
                 case .processes:
                     ProcessesView(store: store)
-                case .ai, .infra, .services, .history:
-                    ComingSoonView(view: store.selectedView)
-                        .padding(22)
+                case .services:
+                    ServicesView(store: store)
+                case .ai:
+                    AIView(store: store)
+                case .infra:
+                    InfrastructureView(store: store)
+                case .history:
+                    HistoryView(store: store)
                 }
             }
         }
@@ -51,6 +57,13 @@ struct RootView: View {
                 content
             }
             .background(Theme.bg)
+            if store.copilotOpen {
+                Rectangle()
+                    .fill(Theme.borderSoft)
+                    .frame(width: 1)
+                CopilotView(model: copilot, store: store)
+                    .frame(width: 380)
+            }
         }
         .background(Theme.bg)
         .preferredColorScheme(.dark)
@@ -159,17 +172,6 @@ private struct NavRow: View {
                     .foregroundStyle(selected ? Theme.text : Theme.muted)
                     .lineLimit(1)
                 Spacer(minLength: 4)
-                if view.phase > 1 {
-                    Text("P\(view.phase)")
-                        .font(Theme.mono(8.5))
-                        .foregroundStyle(Theme.muted2)
-                        .padding(.horizontal, 4)
-                        .padding(.vertical, 1)
-                        .background(
-                            RoundedRectangle(cornerRadius: 3, style: .continuous)
-                                .fill(Theme.elevated)
-                        )
-                }
             }
             .padding(.horizontal, 9)
             .frame(height: 30)
@@ -222,6 +224,24 @@ private struct TopBarView: View {
                 }
             }
             .fixedSize()
+            Button {
+                store.copilotOpen.toggle()
+            } label: {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(store.copilotOpen ? Theme.primary : Theme.muted)
+                    .frame(width: 24, height: 24)
+                    .background(
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(store.copilotOpen ? Theme.primary.opacity(0.12) : Theme.surface)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .strokeBorder(store.copilotOpen ? Theme.primary.opacity(0.35) : Theme.border, lineWidth: 1)
+                    )
+            }
+            .buttonStyle(.plain)
+            .help("Copilot")
             Button {
                 store.refresh()
             } label: {
@@ -283,34 +303,3 @@ private struct RangeSelector: View {
     }
 }
 
-// MARK: - Placeholder for later phases
-
-struct ComingSoonView: View {
-    let view: AppView
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Image(systemName: view.symbol)
-                    .font(.system(size: 16))
-                    .foregroundStyle(Theme.primary)
-                Text(view.title)
-                    .font(Theme.sans(15, weight: .semibold))
-                    .foregroundStyle(Theme.text)
-                Chip(text: "Phase \(view.phase)", tone: .neutral)
-            }
-            Text("This view is part of the native rewrite and arrives in phase \(view.phase). Until then the complete dashboard is available in the browser.")
-                .font(Theme.sans(11.5))
-                .foregroundStyle(Theme.muted)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.surface)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.border, lineWidth: 1)
-        )
-    }
-}

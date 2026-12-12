@@ -332,13 +332,6 @@ enum AppView: String, CaseIterable, Identifiable {
         }
     }
 
-    var phase: Int {
-        switch self {
-        case .overview, .resources, .processes: return 1
-        case .ai, .infra, .services: return 2
-        case .history: return 3
-        }
-    }
 }
 
 // MARK: - Ranges

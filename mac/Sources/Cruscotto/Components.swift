@@ -120,13 +120,14 @@ struct MiniBar: View {
 struct GaugeBar: View {
     let fraction: Double
     var tone: Tone = .neutral
+    var color: Color? = nil
 
     var body: some View {
         GeometryReader { geometry in
             ZStack(alignment: .leading) {
                 Capsule().fill(Theme.track)
                 Capsule()
-                    .fill(tone == .neutral ? Theme.primary : tone.color)
+                    .fill(color ?? (tone == .neutral ? Theme.primary : tone.color))
                     .frame(width: max(2, geometry.size.width * min(1, max(0, fraction))))
             }
         }

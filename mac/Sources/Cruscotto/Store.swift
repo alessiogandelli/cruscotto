@@ -16,6 +16,7 @@ final class Store {
 
     var range: Int = 1800
     var selectedView: AppView = .overview
+    var copilotOpen = false
 
     var connected = false
     var loading = true
