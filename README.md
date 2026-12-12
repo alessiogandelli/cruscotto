@@ -162,7 +162,7 @@ The native app is versioned and published by the mini:
 
 ```bash
 cd mac
-printf '0.3.1\n' > VERSION
+printf '0.4.1\n' > VERSION
 ./scripts/release.sh --notes "What changed"
 ```
 
