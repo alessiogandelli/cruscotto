@@ -116,16 +116,56 @@ logs to `~/Library/Logs/Cruscotto/`, and points the app at
 
 ### Tailnet
 
-Keep the server on loopback and let Tailscale publish it once:
+Keep the server on loopback and let Tailscale publish it once. Use a port
+Tailscale allows (443, 8443 or 10000); the mini uses 8443 so 443 stays free:
 
 ```bash
-tailscale up
-tailscale serve --bg 8766   # https://<machine>.<tailnet>.ts.net
+/Applications/Tailscale.app/Contents/MacOS/Tailscale \
+  --socket=/var/run/tailscaled.socket serve --bg --https=8443 8766
+# https://<machine>.<tailnet>.ts.net:8443
 ```
 
-On another Mac set that HTTPS address in the app's settings. The old
-`--host <tailscale-ip>` binding still works for the web dashboard but is not
-needed by the app.
+On macOS use the Tailscale app binary with that socket: the Homebrew `tailscale`
+CLI may point at a different, stopped daemon.
+
+### Install on another Mac (the MacBook)
+
+The mini publishes the client and the app builds under `/download/`. From the
+MacBook:
+
+```bash
+curl -fsSL https://<machine>.<tailnet>.ts.net:8443/download/client.sh -o /tmp/client.sh
+zsh /tmp/client.sh install https://<machine>.<tailnet>.ts.net:8443
+```
+
+It downloads the latest build, verifies its SHA-256, installs
+`~/Applications/Cruscotto.app`, removes the quarantine flag (the app is ad-hoc
+signed), stores the server address and adds a login item. The menu bar shows the
+**mini's** metrics, not the MacBook's: the app is only a client.
+
+### Updates
+
+Server-side Python code runs on the mini: update the files there and
+`launchctl kickstart -k gui/$(id -u)/com.cruscotto.server`. Nothing to do on the
+MacBook.
+
+The native app is versioned and published by the mini:
+
+```bash
+cd mac
+printf '0.2.1\n' > VERSION
+./scripts/release.sh --notes "What changed"
+```
+
+Then on the MacBook:
+
+```bash
+zsh /tmp/client.sh update      # reads the server from the app settings
+```
+
+`latest.json`, the versioned zips and `client.sh` live in `mac/dist/release/`
+(git-ignored) and are served read-only by `server.py`. `--github` also mirrors
+the zip to a GitHub release without changing the update channel.
 
 ## The dashboard
 
@@ -274,7 +314,7 @@ server.py           stdlib HTTP server, JSON routes, chat proxy
 mac/                native SwiftUI menu bar app (Phase 1)
   Package.swift
   Sources/Cruscotto/ app shell, store, models, charts, views
-  scripts/          build.sh, dev.sh, install-mini.sh, uninstall.sh
+  scripts/          build.sh, dev.sh, install-mini.sh, uninstall.sh, client.sh, release.sh
 web/
   index.html        shell (sidebar, top bar, view container, Copilot)
   css/app.css       design tokens and layout
