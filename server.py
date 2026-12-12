@@ -15,6 +15,7 @@ Endpoints:
   GET  /api/ai/models           -> installed models
   GET  /api/ai/usage?range=     -> oMLX usage history
   POST /api/ai/chat             -> streaming chat proxy (SSE)
+  GET  /download/<file>         -> app releases for the client updater
   GET  /                        -> the dashboard in web/
 """
 import argparse
