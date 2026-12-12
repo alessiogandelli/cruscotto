@@ -1,0 +1,11 @@
+mac/.build/
+mac/dist/
+__pycache__/
+*.py[cod]
+.venv/
+.env
+.env.local
+.env.*
+!.env.example
+.DS_Store
+*.log

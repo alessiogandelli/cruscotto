@@ -1,0 +1,313 @@
+# cruscotto-b
+
+A control center for this Mac mini: live system metrics, service discovery, and a
+local AI Copilot that answers questions about the machine using the installed oMLX
+model. Everything runs locally, nothing is sent to a cloud service, and no metric
+is ever faked — a value the system cannot report is shown as `—`.
+
+It lives in its own folder and shares nothing with the sibling project
+`minicruscotto`.
+
+## What it is
+
+A single Python process (standard library only) that samples the machine every
+five seconds, keeps the last 24 hours in memory, and serves a dark dashboard built
+with plain ES modules and the vendored ECharts file.
+
+- **No ctypes.** Numbers come from `macmon`, `top`, `vm_stat`, `sysctl`, `netstat`,
+  `iostat`, `ps`, `footprint`, `df`, `ifconfig`, `lsof`, `launchctl`, `brew`,
+  `tailscale`, `pmset` and the oMLX HTTP API. A failing tool leaves a value empty
+  and is listed in the collector errors; it can never crash the server.
+- **No database.** History is a `deque` in memory. Restarting the server starts a
+  new history; nothing stale survives.
+- **No new dependencies.** Python 3.15 from uv, no virtual environment, no pip
+  packages. The only third-party file is `web/vendor/echarts.min.js` (Apache 2.0).
+
+## Security
+
+The server has **no authentication**. It exposes system metrics, the process
+list, service discovery and an AI chat proxy that uses the oMLX key stored on
+the machine. Never expose it to the internet or to an untrusted LAN: publish it
+on the tailnet only (`tailscale serve`), or keep it on loopback.
+
+## Configuration
+
+Personal addresses live in `.env`, which is git-ignored. Start from the
+committed template:
+
+```bash
+cp .env.example .env
+$EDITOR .env                 # server URL, release URL, optional GitHub repo
+```
+
+The shell scripts read it; the Swift app does not need it (its server address
+is set from the app settings or by the install script).
+
+## Run
+
+```bash
+~/.local/bin/python3 server.py --host 127.0.0.1 --port 8766
+```
+
+To reach it from another device on the tailnet, pass the Tailscale address:
+
+```bash
+~/.local/bin/python3 server.py --host <tailscale-ip> --port 8766
+```
+
+The server is plain HTTP. It does not run any `tailscale` command to bind.
+
+`python3 collector.py` prints one full reading and is the quickest way to check
+that the command-line tools still work after a macOS update.
+`python3 services.py` prints the service inventory, `python3 ai.py` the oMLX
+status and model list, `python3 traffic.py` the current destinations and
+`python3 netinfo.py` sample address ownership lookups.
+
+## The menu bar app
+
+A native macOS client lives in `mac/`. It is not a web view: the interface is
+SwiftUI + Swift Charts, and it reads the same JSON endpoints from `server.py`.
+The server is unchanged, so the browser dashboard and the app can be used at the
+same time.
+
+Phase 1 ships the shell and the monitoring views:
+
+- **Menu bar**: `RAM 62% · 48°` next to a Mac mini symbol, updated every 5 s.
+  Right-click for the menu; left-click for the popover with RAM, temperature,
+  CPU, power, disk, network, health reasons and the top three processes.
+- **Window**: Overview, Resources and Processes. Processes has search, category
+  filter, sortable columns, a server-side detail sheet, and opens at
+  1440x900 (minimum 1080x700). AI & Workloads, Storage & Network, Services and
+  History show a placeholder and arrive in phases 2 and 3. The Copilot stays in
+  the web dashboard on purpose.
+
+The app is only a client. The server address is a setting (⌘,): loopback on the
+Mac mini, the Tailscale address on another Mac. The menu bar item is an
+accessory app (`LSUIElement`), so there is no Dock icon.
+
+### Build and run
+
+```bash
+cd mac
+./scripts/dev.sh                                  # local server on 127.0.0.1:8766
+./scripts/dev.sh http://100.x.y.z:8766            # explicit server
+```
+
+`dev.sh` builds `dist/Cruscotto.app` (ad-hoc signed), replaces the running
+instance and opens the dashboard window. The whole build is `swift build`; there
+is no Xcode project and no third-party package. The Command Line Tools are
+enough. If Xcode is installed and the toolchain lacks the SwiftUI macro plugin,
+the app still builds: it uses `ObservableObject`/`@StateObject` and explicit
+parameter passing instead of `@State`/`@Environment`.
+
+### Install on this Mac
+
+```bash
+cd mac
+./scripts/install-mini.sh          # refuses if port 8766 is taken
+./scripts/install-mini.sh --force  # stops the old manual server first
+```
+
+It copies the app to `~/Applications/Cruscotto.app`, writes
+`com.cruscotto.server` (always on, `PATH` with Homebrew so `macmon`, `brew` and
+`tailscale` are found under launchd) and `com.cruscotto.menubar` (login item),
+logs to `~/Library/Logs/Cruscotto/`, and points the app at
+`http://127.0.0.1:8766`. `./scripts/uninstall.sh` removes both.
+
+### Tailnet
+
+Keep the server on loopback and let Tailscale publish it once:
+
+```bash
+tailscale up
+tailscale serve --bg 8766   # https://<machine>.<tailnet>.ts.net
+```
+
+On another Mac set that HTTPS address in the app's settings. The old
+`--host <tailscale-ip>` binding still works for the web dashboard but is not
+needed by the app.
+
+## The dashboard
+
+Seven views, reachable from the sidebar (hash routing, no page reloads):
+
+| View | What it answers |
+|---|---|
+| **Overview** | Is the machine healthy right now? Six KPI cards (CPU, memory, temperature, power, disk, network) with sparklines and honest trends, a health strip derived from measured thresholds, and the main charts. |
+| **AI & Workloads** | What is the local model doing? oMLX runtime, loaded model, installed models, token counters, prompt-cache efficiency, and a memory map of what occupies RAM. |
+| **Resources** | CPU cores, memory composition, GPU, thermals and power in detail. |
+| **Processes** | Every process, searchable and sortable, with CPU, real memory, ownership and a detail drawer. |
+| **Storage & Network** | Volumes, disk throughput, interfaces, Tailscale state/peers, and a live map of where TCP traffic goes: endpoint, process, bytes each way, and destinations seen for the first time. |
+| **Services** | launchd agents, Homebrew services and tracked processes, with filters. |
+| **History & Diagnostics** | Peaks in the selected window, events, and the processes that ran at each peak. |
+
+A time range selector (5 m, 30 m, 1 h, 6 h, 24 h) drives every chart. Values that
+need a previous sample (`…/s` rates, trends) stay empty until a second sample
+exists, rather than showing zero.
+
+### Where traffic goes
+
+`traffic.py` runs `nettop -n -m tcp -L 1` every eight seconds and diffs the
+cumulative counters. nettop needs no root and no capture: it reads the kernel's
+per-socket byte counters, so the dashboard can say *which process* opened *which
+remote endpoint* and how many bytes went each way, but never what the bytes
+contain.
+
+`netinfo.py` resolves the owner behind each internet address over DNS: Team
+Cymru's origin service for the ASN and registry country, a second query for the
+organization name, and a PTR lookup for the hostname. No account, no key, no
+third-party package; only the address being looked up leaves the machine, and
+answers are cached in memory. Set `CRUSCOTTO_NO_DNS=1` to turn it off.
+
+- **Destination table** — every TCP destination with scope (`local`, `tailnet`,
+  `LAN`, `internet`), owning process, number of sockets, bytes out/in and when it
+  was first seen. Loopback IPC is hidden by default; the *All* toggle shows it.
+- **Owner** — for internet destinations, the ASN, organization and registry
+  country, resolved from Team Cymru's DNS service plus a PTR lookup
+  (`netinfo.py`). This is what turns `104.18.10.66` into *Cloudflare, US,
+  AS13335* or `17.57.146.22` into *Apple, US, AS714* without an API key. A PTR
+  hostname is shown when the operator publishes one (`lb.fra.tailscale.com`,
+  `server-…r.cloudfront.net`). Answers are cached for 12 hours.
+- **new country** — a warning chip on destinations in a country not seen since
+  the server started, so an unexpected jurisdiction stands out instead of
+  blending in. It is a fact from the registry, not a threat score.
+- **Egress by process** — external bytes only, ranked by current rate, merged by
+  process name so three `sshd` sessions read as one program.
+- **New destinations** — anything first observed since the server started, so a
+  previously unseen host is visible instead of blending in. Internet endpoints on
+  uncommon ports get a warning chip.
+- **External traffic chart** — out/in rates for the hour, loopback excluded.
+
+Known limits, stated in the panel instead of hidden: TCP only (no UDP or ICMP),
+only sockets visible to the current user, byte counters are cumulative per
+socket, ownership lookups need DNS and are only as accurate as the registry, and
+the first-seen memory resets when the server restarts.
+
+### Design
+
+Dark, desktop-first, monospace for technical values. Tokens live at the top of
+`web/css/app.css`:
+
+| Token | Value |
+|---|---|
+| background | `#111318` |
+| surface | `#191D26` |
+| elevated | `#202633` |
+| border | `#2A3040` |
+| primary | `#64A6FF` |
+| success | `#39C99A` |
+| warning | `#F5B84B` |
+| critical | `#F06B78` |
+
+No gradients beyond chart fills, modest 6–10 px radii, animation limited to
+streaming text in the Copilot. `prefers-reduced-motion` is respected, and the
+layout collapses to a compact sidebar and single-column grids on smaller screens.
+
+## The Copilot
+
+The panel on the right talks to the oMLX server already running on
+`http://127.0.0.1:8000`, using the chat-completions API with streaming.
+
+- **Server-built context.** The browser sends only the conversation, a mode, an
+  optional focus and a time range. `ai.build_context()` then assembles a compact
+  JSON snapshot (current sample, range summary, peaks, recent events, top
+  processes, services, oMLX status) from the collector. There is no tool calling
+  and no client-side access to the API key.
+- **The key never leaves the machine.** It is read from `~/.omlx/settings.json`
+  (`auth.api_key`) or the `OMLX_API_KEY` environment variable, inside the Python
+  process only.
+- **The right model on demand.** oMLX may evict the model when idle, and its
+  configured default is a *helper* model that cannot be loaded on its own. The
+  proxy therefore picks, in order: the requested regular model, a resident one,
+  the last one that worked, then the largest installed regular model.
+- **Three modes.**
+  - *Chat* — answers questions using the context.
+  - *Diagnose* — a fixed structure: Verdict, Evidence, Likely causes,
+    Recommendations, Confidence, Data gaps.
+  - *Explain* — explains the selected KPI, process, service or peak; used by the
+    small Copilot buttons on cards, drawers and peaks.
+- **Think is opt-in.** Qwen4 is a hybrid-reasoning model; on this machine every
+  token is generated at roughly 7 tok/s, so a reasoning pass can cost minutes and
+  eat the whole budget. The composer keeps thinking off by default, and the
+  *Think* toggle hands the choice to the user. If the model spends the entire
+  budget reasoning, the answer says so instead of showing an empty box.
+- **Honest by instruction.** The system prompt forbids inventing numbers, requires
+  citing `captured_at`, and says the dashboard is read-only. Missing values must be
+  described as missing.
+- **Streaming UI.** Tokens appear as they arrive, reasoning tokens (when the model
+  emits `reasoning_content`) are collapsible, and the final usage line shows tokens
+  and generation speed reported by oMLX.
+
+## API
+
+Every endpoint is read-only except the chat proxy. JSON in, JSON out.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/now` | Latest snapshot: metrics, top processes, cores, volumes, collector errors. |
+| `GET /api/history?seconds=` | Downsampled series for charts (10 s – 24 h, max 600 points). |
+| `GET /api/info` | Machine description (model, CPU, cores, memory, macOS, kernel). |
+| `GET /api/processes?q=&category=&sort=&order=&limit=&offset=` | Server-side filtered process list. |
+| `GET /api/process/<pid>` | One process: command line, path, children, listening ports. |
+| `GET /api/services` | launchd / brew / process services with status and resources. |
+| `GET /api/network` | Interfaces, Tailscale state and peers, TCP socket counts, rates. |
+| `GET /api/traffic?seconds=` | Per-destination and per-process TCP bytes from nettop, with owner (ASN, org, country, PTR) for internet endpoints. |
+| `GET /api/storage` | Volumes, disk usage, swap. |
+| `GET /api/diagnostics?seconds=` | Peaks, events and the process samples at each peak. |
+| `GET /api/ai/status` | oMLX health, loaded model, totals, memory ceiling. |
+| `GET /api/ai/models` | Installed models. |
+| `GET /api/ai/usage?range=today\|yesterday\|7d\|30d\|90d\|month` | oMLX usage counters. |
+| `POST /api/ai/chat` | Streaming SSE proxy to the local model. |
+
+`/api/now`, `/api/history` and `/api/info` keep the shapes the old page used, so an
+existing client keeps working; the other endpoints are additive.
+
+## Layout
+
+```
+collector.py        sampling loop, history deque, events, diagnostics
+services.py         launchctl / brew / process / tailscale discovery, 8 s cache
+traffic.py          nettop per-socket counters, destinations, first-seen memory
+netinfo.py          ASN / organization / country / PTR lookups over DNS, cached
+ai.py               oMLX client, context builder, mode prompts, SSE passthrough
+server.py           stdlib HTTP server, JSON routes, chat proxy
+mac/                native SwiftUI menu bar app (Phase 1)
+  Package.swift
+  Sources/Cruscotto/ app shell, store, models, charts, views
+  scripts/          build.sh, dev.sh, install-mini.sh, uninstall.sh
+web/
+  index.html        shell (sidebar, top bar, view container, Copilot)
+  css/app.css       design tokens and layout
+  js/app.js         router, sidebar, top bar
+  js/store.js       shared state and polling loops
+  js/api.js         fetch + SSE helpers
+  js/format.js      units, durations, trends
+  js/health.js      threshold-based verdict
+  js/charts.js      ECharts theme and helpers
+  js/components.js  cards, badges, icons
+  js/markdown.js    safe Markdown renderer for answers
+  js/copilot.js     Copilot panel
+  js/drawer.js      process/service detail drawer
+  js/views/         overview, ai, resources, processes, infra, services, history
+  vendor/           echarts.min.js
+  archive/          original single-file dashboard, kept for reference
+```
+
+## Not shown
+
+- **Per-process disk I/O** needs root; the process drawer says so instead of
+  guessing.
+- **`/` is read-only** on modern macOS, so storage figures use
+  `/System/Volumes/Data`; both volumes are listed with a note.
+- **Socket counts** come from `lsof` as the current user, which cannot see every
+  process on the machine. The count is labelled as visible sockets.
+- **Traffic is TCP only.** nettop exposes socket counters, not packet contents;
+  UDP, ICMP and encrypted payloads are out of reach without root packet capture,
+  and the dashboard says so rather than implying it can see them.
+- **Ownership is registry data, not a reputation verdict.** The ASN, organization
+  and country come from public routing registries via DNS; a hosting provider in
+  an unexpected country is worth a look, but the dashboard does not label
+  addresses as malicious. Reverse names are shown only when published.
+- **Memory groups** use `footprint` for the 40 largest processes and RSS for the
+  rest, so the unattributed remainder is shown explicitly rather than spread over
+  the groups.

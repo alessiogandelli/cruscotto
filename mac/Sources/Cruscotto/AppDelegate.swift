@@ -1,0 +1,310 @@
+import AppKit
+import SwiftUI
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    let store: Store
+    let actions = AppActions()
+
+    private var statusController: StatusItemController?
+    private var dashboard: DashboardWindowController?
+    private var settings: SettingsWindowController?
+    private let launchDashboard: Bool
+    private let snapshotPath: String?
+    private let fullSnapshotPath: String?
+    private let popoverSnapshotPath: String?
+    private let settingsSnapshotPath: String?
+
+    override init() {
+        var overrideURL: String?
+        var showDashboard = false
+        var snapshot: String?
+        var fullSnapshot: String?
+        var popoverSnapshot: String?
+        var settingsSnapshot: String?
+        var initialView: String?
+        var arguments = Array(CommandLine.arguments.dropFirst())
+        while let argument = arguments.first {
+            arguments.removeFirst()
+            if argument == "--dashboard" {
+                showDashboard = true
+            } else if argument == "--server", let value = arguments.first {
+                overrideURL = value
+                arguments.removeFirst()
+            } else if argument.hasPrefix("--server=") {
+                overrideURL = String(argument.dropFirst("--server=".count))
+            } else if argument == "--snapshot", let value = arguments.first {
+                snapshot = value
+                arguments.removeFirst()
+            } else if argument.hasPrefix("--snapshot=") {
+                snapshot = String(argument.dropFirst("--snapshot=".count))
+            } else if argument == "--snapshot-full", let value = arguments.first {
+                fullSnapshot = value
+                arguments.removeFirst()
+            } else if argument.hasPrefix("--snapshot-full=") {
+                fullSnapshot = String(argument.dropFirst("--snapshot-full=".count))
+            } else if argument == "--snapshot-popover", let value = arguments.first {
+                popoverSnapshot = value
+                arguments.removeFirst()
+            } else if argument.hasPrefix("--snapshot-popover=") {
+                popoverSnapshot = String(argument.dropFirst("--snapshot-popover=".count))
+            } else if argument == "--snapshot-settings", let value = arguments.first {
+                settingsSnapshot = value
+                arguments.removeFirst()
+            } else if argument.hasPrefix("--snapshot-settings=") {
+                settingsSnapshot = String(argument.dropFirst("--snapshot-settings=".count))
+            } else if argument == "--view", let value = arguments.first {
+                initialView = value
+                arguments.removeFirst()
+            } else if argument.hasPrefix("--view=") {
+                initialView = String(argument.dropFirst("--view=".count))
+            }
+        }
+        launchDashboard = (showDashboard || snapshot != nil)
+        snapshotPath = snapshot
+        fullSnapshotPath = fullSnapshot
+        popoverSnapshotPath = popoverSnapshot
+        settingsSnapshotPath = settingsSnapshot
+        store = Store(overrideURL: overrideURL)
+        if let initialView, let view = AppView(rawValue: initialView) {
+            store.selectedView = view
+        }
+        super.init()
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        configureActions()
+        statusController = StatusItemController(store: store, actions: actions)
+        store.onUpdate = { [weak self] in
+            self?.statusController?.refresh()
+        }
+        store.start()
+        buildMainMenu()
+        observeWake()
+        if launchDashboard {
+            openDashboard()
+        }
+        if let snapshotPath {
+            // Give the store time to complete the first polls, then capture the
+            // window from inside the process (no Screen Recording permission).
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+                self?.dashboard?.writeSnapshot(to: snapshotPath)
+                NSApp.terminate(nil)
+            }
+        }
+        if let fullSnapshotPath {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+                self?.writeFullSnapshot(to: fullSnapshotPath)
+            }
+        }
+        if let popoverSnapshotPath {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+                guard let self else { return }
+                self.renderSnapshot(
+                    PopoverView(store: self.store, actions: self.actions).frame(width: 352),
+                    width: 352,
+                    to: popoverSnapshotPath
+                )
+            }
+        }
+        if let settingsSnapshotPath {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+                guard let self else { return }
+                self.renderSnapshot(
+                    SettingsView(store: self.store, closer: WindowCloser()).frame(width: 500),
+                    width: 500,
+                    to: settingsSnapshotPath
+                )
+            }
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        store.stop()
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
+
+    // MARK: - Actions
+
+    private func configureActions() {
+        actions.openDashboard = { [weak self] in self?.openDashboard() }
+        actions.openSettings = { [weak self] in self?.openSettings() }
+        actions.openWeb = { [weak self] in
+            guard let self, let url = URL(string: self.store.serverURLString + "/#/overview") else { return }
+            NSWorkspace.shared.open(url)
+        }
+        actions.restartServer = {
+            ServerControl.restart()
+        }
+        actions.quit = {
+            NSApp.terminate(nil)
+        }
+    }
+
+    func openDashboard() {
+        if dashboard == nil {
+            dashboard = DashboardWindowController(store: store, actions: actions)
+        }
+        dashboard?.show()
+    }
+
+    func openSettings() {
+        if settings == nil {
+            settings = SettingsWindowController(store: store)
+        }
+        settings?.show()
+    }
+
+    /// Renders the selected page at 1440 px wide, independent of the screen
+    /// size, and writes it to a PNG. Used to review the layout while iterating.
+    private func writeFullSnapshot(to path: String) {
+        let width: CGFloat = 1440
+        let container = AnyView(
+            Group {
+                switch store.selectedView {
+                case .overview: OverviewView(store: store)
+                case .resources: ResourcesView(store: store)
+                case .processes: ProcessesView(store: store)
+                default: OverviewView(store: store)
+                }
+            }
+            .padding(20)
+            .background(Theme.bg)
+            .frame(width: width)
+        )
+        let hosting = NSHostingView(rootView: container)
+        var size = hosting.fittingSize
+        size.width = width
+        size.height = max(size.height, 700)
+        hosting.frame = NSRect(origin: .zero, size: size)
+        let window = NSWindow(
+            contentRect: hosting.frame,
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.contentView = hosting
+        window.setFrameOrigin(NSPoint(x: -6000, y: -6000))
+        window.orderFront(nil)
+        hosting.layoutSubtreeIfNeeded()
+        capture(hosting, window: window, to: path)
+    }
+
+    /// Renders any SwiftUI view offscreen and writes it to a PNG, so the layout
+    /// can be reviewed without Screen Recording permission.
+    private func renderSnapshot<V: View>(_ view: V, width: CGFloat, to path: String) {
+        let hosting = NSHostingView(rootView: AnyView(view))
+        var size = hosting.fittingSize
+        size.width = width
+        size.height = max(size.height, 1)
+        hosting.frame = NSRect(origin: .zero, size: size)
+        let window = NSWindow(
+            contentRect: hosting.frame,
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.contentView = hosting
+        window.setFrameOrigin(NSPoint(x: -6000, y: -6000))
+        window.orderFront(nil)
+        hosting.layoutSubtreeIfNeeded()
+        capture(hosting, window: window, to: path)
+    }
+
+    private func capture(_ hosting: NSView, window: NSWindow, to path: String) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            if let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) {
+                hosting.cacheDisplay(in: hosting.bounds, to: rep)
+                if let data = rep.representation(using: .png, properties: [:]) {
+                    try? data.write(to: URL(fileURLWithPath: path))
+                }
+            }
+            window.orderOut(nil)
+            NSApp.terminate(nil)
+        }
+    }
+
+    private func observeWake() {
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.store.refresh() }
+        }
+    }
+
+    // MARK: - Main menu (keyboard shortcuts)
+
+    private func buildMainMenu() {
+        let mainMenu = NSMenu()
+
+        let appItem = NSMenuItem()
+        mainMenu.addItem(appItem)
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "About Cruscotto", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(.separator())
+        let settingsItem = NSMenuItem(title: "Settings…", action: #selector(showSettingsAction), keyEquivalent: ",")
+        settingsItem.target = self
+        appMenu.addItem(settingsItem)
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Hide Cruscotto", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(withTitle: "Quit Cruscotto", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appItem.submenu = appMenu
+
+        let viewItem = NSMenuItem()
+        mainMenu.addItem(viewItem)
+        let viewMenu = NSMenu(title: "View")
+        let dashboardItem = NSMenuItem(title: "Show Dashboard", action: #selector(showDashboardAction), keyEquivalent: "d")
+        dashboardItem.target = self
+        viewMenu.addItem(dashboardItem)
+        viewMenu.addItem(.separator())
+        let shortcuts: [(String, AppView, String)] = [
+            ("Overview", .overview, "1"),
+            ("Resources", .resources, "2"),
+            ("Processes", .processes, "3"),
+        ]
+        for (title, view, key) in shortcuts {
+            let item = NSMenuItem(title: title, action: #selector(jumpToView(_:)), keyEquivalent: key)
+            item.target = self
+            item.representedObject = view.rawValue
+            viewMenu.addItem(item)
+        }
+        viewMenu.addItem(.separator())
+        let refreshItem = NSMenuItem(title: "Refresh Now", action: #selector(refreshAction), keyEquivalent: "r")
+        refreshItem.target = self
+        viewMenu.addItem(refreshItem)
+        viewItem.submenu = viewMenu
+
+        let windowItem = NSMenuItem()
+        mainMenu.addItem(windowItem)
+        let windowMenu = NSMenu(title: "Window")
+        windowMenu.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windowMenu.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        windowItem.submenu = windowMenu
+
+        NSApp.mainMenu = mainMenu
+    }
+
+    @objc private func showDashboardAction() {
+        openDashboard()
+    }
+
+    @objc private func showSettingsAction() {
+        openSettings()
+    }
+
+    @objc private func refreshAction() {
+        store.refresh()
+    }
+
+    @objc private func jumpToView(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let view = AppView(rawValue: raw) else { return }
+        store.selectedView = view
+        openDashboard()
+    }
+}

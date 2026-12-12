@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#111318">
+  <meta name="color-scheme" content="dark">
+  <title>Control Center — Mac mini</title>
+  <link rel="stylesheet" href="css/app.css">
+  <script src="vendor/echarts.min.js"></script>
+</head>
+<body>
+  <div class="app" id="app">
+    <aside class="sidebar" id="sidebar" aria-label="Sections">
+      <div class="brand">
+        <span class="brand-mark" id="brand-mark" aria-hidden="true"></span>
+        <div class="brand-text">
+          <div class="brand-name">Control Center</div>
+          <div class="brand-sub">Mac mini</div>
+        </div>
+      </div>
+      <nav class="nav" id="nav"></nav>
+      <div class="sidebar-foot">
+        <div class="sampler"><span class="dot live ok" id="sampler-dot"></span><span id="sampler-text">Sampler starting…</span></div>
+        <div class="sampler-sub" id="sampler-sub">5 s interval · local only</div>
+      </div>
+    </aside>
+    <div class="nav-backdrop" id="nav-backdrop"></div>
+
+    <div class="workbench">
+      <header class="topbar">
+        <button class="icon-btn menu-btn" id="menu-btn" aria-label="Open navigation"></button>
+        <div class="topbar-title">
+          <h1 id="page-title">Overview</h1>
+          <p id="page-subtitle">Mac mini</p>
+        </div>
+        <div class="topbar-spacer"></div>
+        <div class="segmented" id="range" role="group" aria-label="Time range"></div>
+        <div class="topbar-meta">
+          <div class="meta-item meta-optional"><span class="dot ok" id="conn-dot"></span><strong id="last-update">—</strong></div>
+          <div class="meta-item meta-optional"><span class="muted">up</span><strong id="uptime">—</strong></div>
+        </div>
+        <button class="btn copilot-toggle" id="copilot-toggle" aria-label="Open Copilot"></button>
+      </header>
+
+      <div class="content" id="content">
+        <div id="banner-slot"></div>
+        <div id="view">
+          <div class="loading-row">Loading system data…</div>
+        </div>
+      </div>
+    </div>
+
+    <aside class="copilot" id="copilot" aria-label="AI Copilot" aria-hidden="true"></aside>
+  </div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
