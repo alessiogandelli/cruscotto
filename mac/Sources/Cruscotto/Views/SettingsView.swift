@@ -13,6 +13,7 @@ final class SettingsModel: ObservableObject {
 struct SettingsView: View {
     let store: Store
     let closer: WindowCloser
+    let openUpdates: () -> Void
 
     @StateObject private var model = SettingsModel()
 
@@ -82,6 +83,23 @@ struct SettingsView: View {
                 .foregroundStyle(Theme.muted2)
                 .fixedSize(horizontal: false, vertical: true)
 
+            Divider().overlay(Theme.borderSoft)
+
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Updates")
+                        .font(Theme.sans(12, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                    Text("Version \(Updater.currentVersion). The app checks the mini and installs new builds itself.")
+                        .font(Theme.sans(9.5))
+                        .foregroundStyle(Theme.muted2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                Button("Check for updates…") { openUpdates() }
+                    .controlSize(.small)
+            }
+
             Spacer(minLength: 0)
 
             HStack {
@@ -94,7 +112,7 @@ struct SettingsView: View {
             }
         }
         .padding(18)
-        .frame(width: 500, height: 330)
+        .frame(width: 500, height: 400)
         .background(Theme.bg)
         .preferredColorScheme(.dark)
         .onAppear {

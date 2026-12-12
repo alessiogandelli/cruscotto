@@ -5,11 +5,15 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let store: Store
     let actions = AppActions()
+    let updater = Updater()
 
     private var statusController: StatusItemController?
     private var dashboard: DashboardWindowController?
     private var settings: SettingsWindowController?
+    private var updates: UpdateWindowController?
     private let launchDashboard: Bool
+    private let checkUpdatesFlag: Bool
+    private let installUpdateFlag: Bool
     private let snapshotPath: String?
     private let fullSnapshotPath: String?
     private let popoverSnapshotPath: String?
@@ -23,6 +27,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         var popoverSnapshot: String?
         var settingsSnapshot: String?
         var initialView: String?
+        var checkUpdates = false
+        var installUpdate = false
         var arguments = Array(CommandLine.arguments.dropFirst())
         while let argument = arguments.first {
             arguments.removeFirst()
@@ -58,9 +64,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 arguments.removeFirst()
             } else if argument.hasPrefix("--view=") {
                 initialView = String(argument.dropFirst("--view=".count))
+            } else if argument == "--check-updates" {
+                checkUpdates = true
+            } else if argument == "--install-update" {
+                checkUpdates = true
+                installUpdate = true
             }
         }
         launchDashboard = (showDashboard || snapshot != nil)
+        checkUpdatesFlag = checkUpdates
+        installUpdateFlag = installUpdate
         snapshotPath = snapshot
         fullSnapshotPath = fullSnapshot
         popoverSnapshotPath = popoverSnapshot
@@ -74,11 +87,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         configureActions()
-        statusController = StatusItemController(store: store, actions: actions)
+        if checkUpdatesFlag {
+            runUpdateCli()
+            return
+        }
+        statusController = StatusItemController(store: store, actions: actions, updater: updater)
         store.onUpdate = { [weak self] in
             self?.statusController?.refresh()
         }
         store.start()
+        updater.autoCheckIfDue(serverURLString: store.serverURLString)
         buildMainMenu()
         observeWake()
         if launchDashboard {
@@ -111,7 +129,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
                 guard let self else { return }
                 self.renderSnapshot(
-                    SettingsView(store: self.store, closer: WindowCloser()).frame(width: 500),
+                    SettingsView(store: self.store, closer: WindowCloser(), openUpdates: {}).frame(width: 500),
                     width: 500,
                     to: settingsSnapshotPath
                 )
@@ -132,6 +150,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func configureActions() {
         actions.openDashboard = { [weak self] in self?.openDashboard() }
         actions.openSettings = { [weak self] in self?.openSettings() }
+        actions.openUpdates = { [weak self] in self?.openUpdates() }
         actions.openWeb = { [weak self] in
             guard let self, let url = URL(string: self.store.serverURLString + "/#/overview") else { return }
             NSWorkspace.shared.open(url)
@@ -151,11 +170,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         dashboard?.show()
     }
 
+    /// Headless check used to verify a release: prints the outcome and exits.
+    private func runUpdateCli() {
+        print("current \(Updater.currentVersion) server \(store.serverURLString)")
+        updater.check(serverURLString: store.serverURLString, manual: false)
+        Task { @MainActor in
+            for _ in 0..<480 {
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                switch updater.state {
+                case .available(let release):
+                    print("available \(release.version)")
+                    if installUpdateFlag {
+                        updater.install()
+                    } else {
+                        NSApp.terminate(nil)
+                        return
+                    }
+                case .upToDate(let current):
+                    print("up-to-date \(current)")
+                    NSApp.terminate(nil)
+                    return
+                case .failed(let message):
+                    print("failed \(message)")
+                    NSApp.terminate(nil)
+                    return
+                case .installing:
+                    print("installing")
+                    return
+                default:
+                    break
+                }
+            }
+            print("timeout")
+            NSApp.terminate(nil)
+        }
+    }
+
     func openSettings() {
         if settings == nil {
-            settings = SettingsWindowController(store: store)
+            settings = SettingsWindowController(store: store, openUpdates: actions.openUpdates)
         }
         settings?.show()
+    }
+
+    func openUpdates() {
+        if updates == nil {
+            updates = UpdateWindowController(updater: updater, store: store)
+        }
+        updates?.show()
     }
 
     /// Renders the selected page at 1440 px wide, independent of the screen

@@ -7,6 +7,7 @@ import Observation
 final class AppActions {
     var openDashboard: () -> Void = {}
     var openSettings: () -> Void = {}
+    var openUpdates: () -> Void = {}
     var openWeb: () -> Void = {}
     var restartServer: () -> Void = {}
     var quit: () -> Void = {}

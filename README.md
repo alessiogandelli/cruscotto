@@ -74,7 +74,9 @@ Phase 1 ships the shell and the monitoring views:
 
 - **Menu bar**: `RAM 62% · 48°` next to a Mac mini symbol, updated every 5 s.
   Right-click for the menu; left-click for the popover with RAM, temperature,
-  CPU, power, disk, network, health reasons and the top three processes.
+  CPU, power, disk, network, health reasons and the top three processes. The
+  menu has **Open Dashboard** (native), **Browser dashboard (complete)** (the
+  same data in the browser), **Check for Updates…** and the server controls.
 - **Window**: Overview, Resources and Processes. Processes has search, category
   filter, sortable columns, a server-side detail sheet, and opens at
   1440x900 (minimum 1080x700). AI & Workloads, Storage & Network, Services and
@@ -153,11 +155,17 @@ The native app is versioned and published by the mini:
 
 ```bash
 cd mac
-printf '0.2.1\n' > VERSION
+printf '0.3.1\n' > VERSION
 ./scripts/release.sh --notes "What changed"
 ```
 
-Then on the MacBook:
+From then on the app updates itself: **Check for Updates…** in the menu bar (or
+in Settings) reads `<server>/download/latest.json`, shows the notes, downloads
+with a progress bar, checks the SHA-256 and the code signature, then swaps the
+bundle and relaunches. It also checks silently once a day.
+
+`client.sh update` remains the terminal equivalent and is useful for the first
+install or when the app is not running:
 
 ```bash
 zsh /tmp/client.sh update      # reads the server from the app settings

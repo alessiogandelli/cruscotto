@@ -6,11 +6,13 @@ final class StatusItemController: NSObject {
     private let statusItem: NSStatusItem
     private let store: Store
     private let actions: AppActions
+    private let updater: Updater
     private let popover = NSPopover()
 
-    init(store: Store, actions: AppActions) {
+    init(store: Store, actions: AppActions, updater: Updater) {
         self.store = store
         self.actions = actions
+        self.updater = updater
         self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         super.init()
         configureButton()
@@ -77,7 +79,12 @@ final class StatusItemController: NSObject {
         guard let button = statusItem.button else { return }
         let menu = NSMenu()
         menu.addItem(menuItem("Open Dashboard", #selector(openDashboardAction)))
-        menu.addItem(menuItem("Open web dashboard", #selector(openWebAction)))
+        menu.addItem(menuItem("Browser dashboard (complete)", #selector(openWebAction)))
+        menu.addItem(.separator())
+        if let release = updater.availableRelease {
+            menu.addItem(menuItem("Update available: \(release.version)…", #selector(openUpdatesAction)))
+        }
+        menu.addItem(menuItem("Check for Updates…", #selector(openUpdatesAction)))
         menu.addItem(.separator())
         menu.addItem(menuItem("Settings…", #selector(openSettingsAction)))
         menu.addItem(.separator())
@@ -100,6 +107,7 @@ final class StatusItemController: NSObject {
 
     @objc private func openDashboardAction() { actions.openDashboard() }
     @objc private func openSettingsAction() { actions.openSettings() }
+    @objc private func openUpdatesAction() { actions.openUpdates() }
     @objc private func openWebAction() { actions.openWeb() }
     @objc private func restartServerAction() { actions.restartServer() }
     @objc private func quitAction() { actions.quit() }
@@ -165,9 +173,9 @@ final class DashboardWindowController: NSWindowController {
 final class SettingsWindowController: NSWindowController {
     private let closer = WindowCloser()
 
-    init(store: Store) {
+    init(store: Store, openUpdates: @escaping () -> Void) {
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 500, height: 330),
+            contentRect: NSRect(x: 0, y: 0, width: 500, height: 400),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
@@ -178,7 +186,44 @@ final class SettingsWindowController: NSWindowController {
         window.isReleasedWhenClosed = false
         window.contentViewController = NSHostingController(
             rootView: AnyView(
-                SettingsView(store: store, closer: closer)
+                SettingsView(store: store, closer: closer, openUpdates: openUpdates)
+            )
+        )
+        window.center()
+        super.init(window: window)
+        closer.close = { [weak self] in
+            self?.close()
+        }
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    func show() {
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKeyAndOrderFront(nil)
+    }
+}
+
+@MainActor
+final class UpdateWindowController: NSWindowController {
+    private let closer = WindowCloser()
+
+    init(updater: Updater, store: Store) {
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 520, height: 380),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "Software Update"
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.backgroundColor = NSColor(hex: 0x111318)
+        window.isReleasedWhenClosed = false
+        window.contentViewController = NSHostingController(
+            rootView: AnyView(
+                UpdateView(updater: updater, store: store, closer: closer)
             )
         )
         window.center()
