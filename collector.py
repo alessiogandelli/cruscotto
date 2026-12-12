@@ -20,6 +20,7 @@ import time
 from collections import deque
 
 import services
+import tailscale_cli
 
 SAMPLE_INTERVAL = 5
 HISTORY_SECONDS = 24 * 3600
@@ -456,11 +457,11 @@ def _tailscale():
     now = time.time()
     if _tailscale_cache[1] is not None and now - _tailscale_cache[0] < 15:
         return _tailscale_cache[1]
-    binary = shutil.which("tailscale")
+    command = tailscale_cli.command()
     data = {"available": False}
-    if binary:
+    if command:
         try:
-            raw = json.loads(_run([binary, "status", "--json"], timeout=5) or "{}")
+            raw = json.loads(_run(command + ["status", "--json"], timeout=5) or "{}")
         except ValueError:
             raw = {}
         if isinstance(raw, dict) and raw.get("BackendState") is not None:

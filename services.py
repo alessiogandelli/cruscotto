@@ -13,13 +13,15 @@ import subprocess
 import threading
 import time
 
+import tailscale_cli
+
 CACHE_SECONDS = 8
 PROCESS_CACHE_SECONDS = 5
 PORT_CACHE_SECONDS = 8
 BREW_CACHE_SECONDS = 120
 TAILSCALE_CACHE_SECONDS = 15
 
-TAILSCALE = shutil.which("tailscale")
+TAILSCALE = tailscale_cli.command()
 LSOF = shutil.which("lsof")
 BREW = shutil.which("brew")
 
