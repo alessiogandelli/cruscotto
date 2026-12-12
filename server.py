@@ -36,6 +36,7 @@ import traffic
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(HERE, "web")
+RELEASE_DIR = os.path.join(HERE, "mac", "dist", "release")
 
 HISTORY_FIELDS = [
     "cpu_user", "cpu_sys", "cpu_busy", "cpu_idle", "load1", "load5", "load15",
@@ -95,6 +96,18 @@ def _int_param(query, name, default, minimum=None, maximum=None):
     return value
 
 
+RELEASE_TYPES = {
+    ".zip": "application/zip",
+    ".json": "application/json; charset=utf-8",
+    ".sh": "text/plain; charset=utf-8",
+    ".txt": "text/plain; charset=utf-8",
+}
+
+
+def release_type(path):
+    return RELEASE_TYPES.get(os.path.splitext(path)[1], "application/octet-stream")
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=WEB_DIR, **kwargs)
@@ -111,6 +124,50 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def download(self, path):
+        """Serve the app releases written by mac/scripts/release.sh.
+
+        Only bare file names are allowed: no subdirectories, no dotfiles and no
+        traversal out of RELEASE_DIR. The directory is git-ignored, so build
+        artifacts never enter the repository.
+        """
+        target = self.release_file(path)
+        if target is None:
+            return self.send_json({"error": "not found"}, 404)
+        try:
+            with open(target, "rb") as handle:
+                body = handle.read()
+        except OSError as error:
+            return self.send_json({"error": str(error)}, 500)
+        self.send_response(200)
+        self.send_header("Content-Type", release_type(target))
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_HEAD(self):
+        url = urlparse(self.path)
+        if url.path.startswith("/download/"):
+            target = self.release_file(url.path)
+            if target is None:
+                return self.send_json({"error": "not found"}, 404)
+            self.send_response(200)
+            self.send_header("Content-Type", release_type(target))
+            self.send_header("Content-Length", str(os.path.getsize(target)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            return
+        return super().do_HEAD()
+
+    @staticmethod
+    def release_file(path):
+        name = path[len("/download/"):]
+        if not name or "/" in name or name.startswith("."):
+            return None
+        target = os.path.join(RELEASE_DIR, name)
+        return target if os.path.isfile(target) else None
 
     # -- routes ------------------------------------------------------------
 
@@ -148,6 +205,8 @@ class Handler(SimpleHTTPRequestHandler):
             if url.path == "/api/ai/usage":
                 range_name = (query.get("range", ["today"])[0] or "today")
                 return self.send_json(ai.usage(range_name))
+            if url.path.startswith("/download/"):
+                return self.download(url.path)
             if url.path.startswith("/api/"):
                 return self.send_json({"error": "unknown endpoint"}, 404)
             return super().do_GET()
