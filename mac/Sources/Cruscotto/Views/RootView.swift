@@ -179,8 +179,10 @@ private struct TopBarView: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 10)
-            coverageNote
-            RangeControl(store: store)
+            if showsTimeRange {
+                coverageNote
+                RangeControl(store: store)
+            }
             HStack(spacing: 10) {
                 HStack(spacing: 6) {
                     Dot(tone: store.connected ? .ok : (store.loading ? .warn : .crit))
@@ -223,6 +225,15 @@ private struct TopBarView: View {
         .padding(.horizontal, 22)
         .frame(height: 56)
         .background(.bar)
+    }
+
+    /// The time-range selector belongs to monitoring and history; the AI Tools
+    /// views (Playground, Images) have no time series, so it is hidden there.
+    private var showsTimeRange: Bool {
+        switch store.selectedView {
+        case .playground, .images: return false
+        default: return true
+        }
     }
 
     @ViewBuilder
