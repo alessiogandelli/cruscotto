@@ -11,8 +11,8 @@ Endpoints:
   GET  /api/traffic?seconds=    -> per-destination egress from nettop counters
   GET  /api/storage             -> volumes, disk, swap
   GET  /api/diagnostics?seconds=-> peaks, events, process samples at peaks
-  GET  /api/ai/status           -> local oMLX status (key stays server-side)
-  GET  /api/ai/models           -> installed models
+  GET  /api/ai/status           -> oMLX + local OpenAI-compatible servers
+  GET  /api/ai/models           -> installed and served models, tagged by provider
   GET  /api/ai/usage?range=     -> oMLX usage history
   POST /api/ai/chat             -> streaming chat proxy (SSE)
   GET  /download/<file>         -> app releases for the client updater
@@ -32,8 +32,10 @@ from urllib.parse import parse_qs, urlparse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ai
 import collector
+import inference
 import services
 import traffic
+import vllm_metrics
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(HERE, "web")
@@ -200,9 +202,21 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json(cached(("diagnostics", seconds), 4,
                                              lambda: COLLECTOR.diagnostics(seconds)))
             if url.path == "/api/ai/status":
-                return self.send_json(ai.status())
+                status = dict(ai.status())
+                status["providers"] = [inference.omlx_provider(status)] + [
+                    vllm_metrics.attach(provider) for provider in inference.providers()
+                ]
+                return self.send_json(status)
             if url.path == "/api/ai/models":
-                return self.send_json(ai.models())
+                result = dict(ai.models())
+                merged = [
+                    dict(model, provider="oMLX", provider_kind="omlx", provider_id="omlx")
+                    for model in result.get("models") or []
+                ]
+                for provider in inference.providers():
+                    merged.extend(inference.models_for(provider))
+                result["models"] = merged
+                return self.send_json(result)
             if url.path == "/api/ai/usage":
                 range_name = (query.get("range", ["today"])[0] or "today")
                 return self.send_json(ai.usage(range_name))
@@ -292,6 +306,7 @@ class Handler(SimpleHTTPRequestHandler):
         seconds = min(max(seconds, 10), collector.HISTORY_SECONDS)
         rows = COLLECTOR.history(seconds)
         return self.send_json({"interval": COLLECTOR.interval,
+                               "oldest_ts": COLLECTOR.oldest_ts(),
                                "series": downsample(rows, MAX_POINTS)})
 
     def processes(self, query):
@@ -393,6 +408,7 @@ def main():
     except OSError as error:
         sys.exit(f"Cannot listen on {args.host}:{args.port}: {error}")
     print(f"cruscotto-b on http://{args.host}:{args.port}/  (sampling every {args.interval}s)", flush=True)
+    print(f"history: {COLLECTOR.history_store.directory}", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

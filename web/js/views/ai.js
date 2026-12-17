@@ -9,7 +9,7 @@ import { initChart, setChartOption, COLORS } from "../charts.js";
 
 const meta = {
   title: "AI & Workloads",
-  subtitle: "Local inference runtime and what occupies the machine",
+  subtitle: "Local inference servers and what occupies the machine",
 };
 
 const CATEGORY_LABELS = {
@@ -33,8 +33,13 @@ const CATEGORY_COLORS = {
 function mount(el, ctx) {
   el.innerHTML = `
     <div id="ai-warning"></div>
+    <div class="stat-strip" id="ai-providers"></div>
     <div class="stat-strip" id="ai-stats"></div>
     <div class="grid-12">
+      <section class="panel span-12" id="engines-panel" style="display:none">
+        ${panelHead("Engines", "Prometheus /metrics from vLLM Metal: throughput, queue depth and latency")}
+        <div id="engines-body"></div>
+      </section>
       <section class="panel span-5" id="model-panel">
         ${panelHead("Loaded model", "What the inference server holds in memory")}
         <div id="model-body"></div>
@@ -44,11 +49,11 @@ function mount(el, ctx) {
         <div id="server-body"></div>
       </section>
       <section class="panel span-7">
-        ${panelHead("Models installed", "From the oMLX model registry")}
+        ${panelHead("Models available", "oMLX registry and OpenAI-compatible /v1/models")}
         <div class="table-wrap" style="max-height:330px">
           <table class="data">
-            <thead><tr><th>Model</th><th>Type</th><th class="num">Context</th><th class="num">Size on disk</th><th>State</th></tr></thead>
-            <tbody id="models-body"><tr><td colspan="5" class="loading-row">Loading models…</td></tr></tbody>
+            <thead><tr><th>Model</th><th>Provider</th><th>Type</th><th class="num">Context</th><th class="num">Size on disk</th><th>State</th></tr></thead>
+            <tbody id="models-body"><tr><td colspan="6" class="loading-row">Loading models…</td></tr></tbody>
           </table>
         </div>
       </section>
@@ -107,7 +112,9 @@ function mount(el, ctx) {
   return {
     update(state) {
       renderWarning(el, state);
+      renderProviders(el, state.ai);
       renderStats(el, state.ai);
+      renderEngines(el, state.ai);
       renderModel(el, state.ai);
       renderServer(el, state.ai);
       renderAttribution(el, state.now?.sample);
@@ -130,11 +137,59 @@ function renderWarning(el, state) {
       ${icon("alert", 15)}<div><strong>oMLX is not reachable.</strong> ${esc(state.aiError)}.
       The Copilot needs the local inference server on port 8000. Everything else on this page is measured directly.</div></div>`;
   } else if (state.ai && state.ai.available === false) {
+    const others = (state.ai.providers || []).filter((provider) => provider.id !== "omlx" && provider.available);
+    const suffix = others.length
+      ? ` ${others.map((provider) => provider.name).join(", ")} is still listed above.`
+      : "";
     host.innerHTML = `<div class="banner" style="background:#2a2418;border-color:#66552f;color:#f0d9a8">
-      ${icon("alert", 15)}<div><strong>oMLX reports a problem.</strong> ${esc(state.ai.error || "The inference server is not healthy.")}</div></div>`;
+      ${icon("alert", 15)}<div><strong>oMLX reports a problem.</strong> ${esc(state.ai.error || "The inference server is not healthy.")}${esc(suffix)}</div></div>`;
   } else {
     host.innerHTML = "";
   }
+}
+
+function renderProviders(el, ai) {
+  const host = el.querySelector("#ai-providers");
+  if (!host) return;
+  const providers = ai?.providers || [];
+  if (!providers.length) {
+    host.innerHTML = "";
+    host.style.display = "none";
+    return;
+  }
+  host.style.display = "";
+  host.innerHTML = providers.map((provider) => {
+    const available = provider.available === true;
+    const model = provider.active_model
+      ? String(provider.active_model).split("/").pop()
+      : "No model loaded";
+    const uptimeS = provider.uptime_s ?? provider.process?.uptime_s;
+    const memory = provider.process?.rss_bytes ?? provider.memory?.used_bytes;
+    const cpu = provider.process?.cpu_pct;
+    const extra = provider.kind === "omlx"
+      ? `${provider.totals?.requests ?? "—"} requests`
+      : `${(provider.models || []).length} models`;
+    const engine = provider.engine || null;
+    const speed = engine?.available && engine.generation_tps != null
+      ? `${number(engine.generation_tps, 0)} tok/s` : null;
+    const batch = engine?.available
+      ? `${engine.running ?? 0} running${engine.waiting ? ` · ${engine.waiting} waiting` : ""}`
+      : null;
+    const sub = [
+      provider.base_url ? esc(provider.base_url) : null,
+      uptimeS != null ? uptime(uptimeS) : null,
+      memory != null ? bytes(memory) : null,
+      cpu != null ? `${number(cpu, 1)}% CPU` : null,
+      speed,
+      batch,
+      extra,
+    ].filter(Boolean).join(" · ");
+    return `<div class="stat">
+      <div class="stat-label"><span class="dot ${available ? "ok" : "crit"}"></span> ${esc(provider.name)} <span class="muted-2">${esc(provider.kind || "")}</span></div>
+      <div class="stat-value" title="${esc(provider.active_model || "")}">${esc(model)}</div>
+      <div class="stat-sub">${sub}</div>
+    </div>`;
+  }).join("");
 }
 
 function statValue(value, sub = "", label = "") {
@@ -161,6 +216,98 @@ function renderStats(el, ai) {
     statValue(totals.requests != null ? String(totals.requests) : "—",
       `${totals.active_requests || 0} active · ${totals.waiting_requests || 0} waiting`, "Requests served"),
   ].join("");
+}
+
+function ms(value) {
+  return value == null ? "—" : `${number(value, value < 10 ? 1 : 0)} ms`;
+}
+
+function tps(value) {
+  return value == null ? "—" : `${number(value, value < 10 ? 1 : 0)} tok/s`;
+}
+
+function renderEngines(el, ai) {
+  const panel = el.querySelector("#engines-panel");
+  const host = el.querySelector("#engines-body");
+  if (!panel || !host) return;
+  const providers = (ai?.providers || []).filter((provider) => provider.kind === "vllm");
+  if (!providers.length) {
+    panel.style.display = "none";
+    host.innerHTML = "";
+    return;
+  }
+  panel.style.display = "";
+  host.innerHTML = providers.map(renderEngine).join("");
+}
+
+function renderEngine(provider) {
+  const engine = provider.engine || {};
+  const head = `<div class="mini-row">
+    <span class="dot ${provider.available ? "ok" : "crit"}"></span>
+    <span class="name"><strong>${esc(provider.name)}</strong>
+      <span class="muted-2 mono" style="margin-left:6px">${esc(provider.base_url || "")}</span></span>
+    <span class="val">${engine.error ? '<span class="chip warn">last scrape failed</span> ' : ""}${esc(provider.active_model || "no model")}</span>
+  </div>`;
+
+  if (!engine.available) {
+    return `<div style="padding-bottom:10px">${head}
+      ${errorState("No engine counters", engine.error || provider.error || "The first /metrics scrape has not run yet.")}
+      <div class="panel-foot">Throughput and queue depth come from the Prometheus endpoint; a server without /metrics only reports its process footprint.</div>
+    </div>`;
+  }
+
+  const stale = engine.age_s != null && engine.age_s > 15;
+  const clients = provider.clients || [];
+  const cards = [
+    stat("Generation", tps(engine.generation_tps),
+      engine.generation_tps_avg != null ? `${tps(engine.generation_tps_avg)} avg ${duration(engine.window_s || 300)}` : "waiting for a second scrape"),
+    stat("Prefill", tps(engine.prompt_tps),
+      engine.prompt_tps_avg != null ? `${tps(engine.prompt_tps_avg)} avg` : "prompt tokens per second"),
+    stat("Completed", engine.requests_per_s != null ? `${number(engine.requests_per_s, 2)} req/s` : "—",
+      engine.requests_total != null ? `${number(engine.requests_total, 0)} since start` : ""),
+    stat("KV cache", engine.kv_cache_perc != null ? pct(engine.kv_cache_perc) : "—",
+      "of the serving budget"),
+  ].join("");
+
+  const batch = engine.running == null && engine.waiting == null
+    ? "—"
+    : `${engine.running ?? 0} running · ${engine.waiting ?? 0} waiting`;
+  const ttft = engine.ttft_ms_p50 == null && engine.ttft_ms_p95 == null
+    ? "—" : `p50 ${ms(engine.ttft_ms_p50)} · p95 ${ms(engine.ttft_ms_p95)}`;
+  const itl = engine.itl_ms_p50 == null && engine.itl_ms_p95 == null
+    ? "—" : `p50 ${ms(engine.itl_ms_p50)} · p95 ${ms(engine.itl_ms_p95)}`;
+  const tpot = engine.tpot_ms_p50 == null && engine.tpot_ms_p95 == null
+    ? "—" : `p50 ${ms(engine.tpot_ms_p50)} · p95 ${ms(engine.tpot_ms_p95)}`;
+  const e2e = engine.e2e_s_p50 == null && engine.e2e_s_p95 == null
+    ? "—" : `p50 ${number(engine.e2e_s_p50, 1)} s · p95 ${number(engine.e2e_s_p95, 1)} s`;
+  const tokens = engine.prompt_tokens == null && engine.generation_tokens == null
+    ? "—"
+    : `${number(engine.prompt_tokens || 0, 0)} in · ${number(engine.generation_tokens || 0, 0)} out`;
+  const connections = clients.length
+    ? clients.map((client) => `<span class="chip mono" title="${esc(client.user)} · pid ${client.pid}">${esc(client.command)}${client.connections > 1 ? ` ×${client.connections}` : ""}</span>`).join(" ")
+    : '<span class="muted">no local process connected</span>';
+
+  return `<div style="padding-bottom:12px">
+    ${head}
+    <div class="stat-strip" style="margin:10px 0">${cards}</div>
+    <dl class="kv">
+      <dt>Batch</dt><dd>${batch}</dd>
+      <dt>TTFT</dt><dd>${ttft}</dd>
+      <dt>Inter-token</dt><dd>${itl}</dd>
+      <dt>Per output token</dt><dd>${tpot}</dd>
+      <dt>End to end</dt><dd>${e2e}</dd>
+      <dt>Queue p95</dt><dd>${engine.queue_s_p95 != null ? `${number(engine.queue_s_p95, 2)} s` : "—"}</dd>
+      <dt>Prefix cache</dt><dd>${engine.prefix_cache_hit_perc != null ? pct(engine.prefix_cache_hit_perc) : "—"}</dd>
+      <dt>Preemptions</dt><dd>${engine.preemptions != null ? number(engine.preemptions, 0) : "—"}</dd>
+      <dt>Tokens</dt><dd>${tokens}</dd>
+      <dt>Connected</dt><dd>${connections}</dd>
+    </dl>
+    <div class="panel-foot">
+      Sampled ${engine.age_s != null ? `${number(engine.age_s, 0)} s ago` : "—"} from <span class="mono">/metrics</span>${stale ? " · stale, the last scrape failed" : ""}.
+      These are aggregate engine counters: vLLM labels them by model only, so the dashboard cannot attribute a token to a client. "Connected" comes from lsof and says who holds a socket, not who generated what.
+    </div>
+    ${engine.error ? `<div class="panel-foot" style="color:var(--warning)">${esc(engine.error)}</div>` : ""}
+  </div>`;
 }
 
 function renderModel(el, ai) {
@@ -244,12 +391,12 @@ function renderModels(el, models, error) {
   const body = el.querySelector("#models-body");
   if (!body) return;
   if (error) {
-    body.innerHTML = `<tr><td colspan="5">${errorState("Cannot list models", error)}</td></tr>`;
+    body.innerHTML = `<tr><td colspan="6">${errorState("Cannot list models", error)}</td></tr>`;
     return;
   }
   if (!models) return;
   if (!models.length) {
-    body.innerHTML = `<tr><td colspan="5" class="empty">No models installed.</td></tr>`;
+    body.innerHTML = `<tr><td colspan="6" class="empty">No models reported by any provider.</td></tr>`;
     return;
   }
   const sorted = [...models].sort((a, b) => {
@@ -269,6 +416,7 @@ function renderModels(el, models, error) {
             : '<span class="chip">idle</span>';
     return `<tr title="${esc(model.display_name || model.id)}">
       <td class="name"><span class="mono">${esc(model.id)}</span></td>
+      <td><span class="chip">${esc(model.provider || "oMLX")}</span></td>
       <td><span class="chip">${esc(model.model_type || model.engine_type || "—")}</span></td>
       <td class="num">${model.context_length ? `${Math.round(model.context_length / 1024)}K` : "—"}</td>
       <td class="num">${model.actual_size ? bytes(model.actual_size) : model.estimated_size ? bytes(model.estimated_size) : "—"}</td>

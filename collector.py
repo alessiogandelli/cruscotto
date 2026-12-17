@@ -19,8 +19,10 @@ import threading
 import time
 from collections import deque
 
+import history_store
 import services
 import tailscale_cli
+import vllm_metrics
 
 SAMPLE_INTERVAL = 5
 HISTORY_SECONDS = 24 * 3600
@@ -713,6 +715,36 @@ class Collector(threading.Thread):
         self._prev_model = None
         self._streaks = {}
         self._last_proc_history = 0
+        self._last_prune = 0
+        self.history_store = history_store.HistoryStore()
+        self._restore_history()
+
+    def _restore_history(self):
+        """Reload the last 24 hours from disk before the thread starts."""
+        now_ms = int(time.time() * 1000)
+        cutoff = now_ms - HISTORY_SECONDS * 1000
+        try:
+            self.history_store.prune(now_ms)
+            restored = self.history_store.load("metrics", cutoff, limit=self.rows.maxlen)
+            if restored:
+                self.rows.extend(restored)
+            processes = self.history_store.load(
+                "process", cutoff, limit=self.process_history.maxlen)
+            if processes:
+                self.process_history.extend(processes)
+            events = self.history_store.load("events", cutoff, limit=self.events.maxlen)
+            if events:
+                self.events.extend(events)
+                for event in events:
+                    key = event.get("key")
+                    if key:
+                        self._last_event[key] = event.get("ts", 0)
+        except Exception as error:  # never stop the collector for a bad archive
+            self.errors["history"] = f"{type(error).__name__}: {error}"
+
+    def oldest_ts(self):
+        with self.lock:
+            return self.rows[0]["ts"] if self.rows else None
 
     def run(self):
         while True:
@@ -726,6 +758,15 @@ class Collector(threading.Thread):
     def _sample(self, now):
         self.errors = {}
         snap = {"ts": int(now * 1000)}
+
+        # vLLM /metrics first, before the tools that can take a second or two:
+        # its rates are differences between scrapes, so the cadence has to be
+        # as even as the loop allows.
+        try:
+            vllm_metrics.tick(now)
+        except Exception as error:
+            self.errors["motori"] = f"{type(error).__name__}: {error}"
+
         measures = {
             "sensori": measure_macmon, "cpu": measure_cpu, "memoria": measure_memory,
             "swap": measure_swap, "disco": measure_disk, "rete": measure_network,
@@ -803,7 +844,7 @@ class Collector(threading.Thread):
 
         if now - self._last_proc_history >= PROCESS_HISTORY_INTERVAL:
             self._last_proc_history = now
-            self.process_history.append({
+            record = {
                 "ts": int(now * 1000),
                 "cpu": [{"pid": p.get("pid"), "name": p.get("name"),
                          "cpu_pct": p.get("cpu_pct"), "bytes": p.get("bytes")}
@@ -811,25 +852,36 @@ class Collector(threading.Thread):
                 "mem": [{"pid": p.get("pid"), "name": p.get("name"),
                          "cpu_pct": p.get("cpu_pct"), "bytes": p.get("bytes")}
                         for p in (snap.get("ram_processes") or [])[:5]],
-            })
+            }
+            self.process_history.append(record)
+            self.history_store.append("process", record)
 
+        row = {k: v for k, v in snap.items()
+               if k not in ("processes", "ram_processes", "cores", "model", "volumes")}
         with self.lock:
-            self.rows.append({k: v for k, v in snap.items()
-                              if k not in ("processes", "ram_processes", "cores", "model", "volumes")})
+            self.rows.append(row)
             self.latest = snap
+        self.history_store.append("metrics", row)
+
+        if now - self._last_prune >= 3600:
+            self._last_prune = now
+            self.history_store.prune(int(now * 1000))
 
     def _event(self, key, ts_ms, kind, severity, title, detail, cooldown=300):
         last = self._last_event.get(key, 0)
         if ts_ms - last < cooldown * 1000:
             return
         self._last_event[key] = ts_ms
-        self.events.append({
+        event = {
             "ts": ts_ms,
+            "key": key,
             "kind": kind,
             "severity": severity,
             "title": title,
             "detail": detail,
-        })
+        }
+        self.events.append(event)
+        self.history_store.append("events", event)
 
     def _detect_events(self, snap, service_state, now):
         ts = snap["ts"]
@@ -924,7 +976,10 @@ class Collector(threading.Thread):
     def now(self):
         with self.lock:
             latest, count = self.latest, len(self.rows)
-        return {"sample": latest, "sample_count": count, "errors": dict(self.errors),
+        errors = dict(self.errors)
+        if self.history_store.error:
+            errors["history_store"] = self.history_store.error
+        return {"sample": latest, "sample_count": count, "errors": errors,
                 "started_at": self.started_at, "interval": self.interval,
                 "server_time": int(time.time() * 1000)}
 

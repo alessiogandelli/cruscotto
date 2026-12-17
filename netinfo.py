@@ -22,8 +22,9 @@ import threading
 import time
 
 DIG = shutil.which("dig")
+WHOIS = shutil.which("whois")
 CACHE_TTL = 12 * 3600
-MISS_TTL = 30 * 60
+MISS_TTL = 120
 QUEUE_MAX = 256
 
 # Organization name -> short label, matched against the registry string.
@@ -67,17 +68,33 @@ COUNTRY_NAMES = {
 
 
 def _dig(*args):
-    """One short-lived dig call. Never raises."""
+    """One short-lived dig call, with a public resolver as a fallback.
+
+    The local resolver on this network intermittently fails on the deep
+    origin.asn.cymru.com names while general DNS keeps working, and Cloudflare's
+    resolver is rate limited for them, so 8.8.8.8 is tried when the system
+    resolver returns nothing. dig prints its timeout marker on stdout, which is
+    filtered out instead of being mistaken for an answer. Never raises.
+    """
     if not DIG:
         return ""
-    try:
-        result = subprocess.run(
-            [DIG, "+short", "+time=2", "+tries=1", *args],
-            capture_output=True, text=True, timeout=4,
-        )
-        return (result.stdout or "").strip()
-    except Exception:
-        return ""
+    for server in (None, "8.8.8.8", "1.1.1.1"):
+        command = [DIG, "+short", "+time=1", "+tries=1"]
+        if server:
+            command.append("@" + server)
+        command.extend(args)
+        try:
+            result = subprocess.run(command, capture_output=True, text=True, timeout=4)
+        except Exception:
+            continue
+        lines = [
+            line.strip()
+            for line in (result.stdout or "").splitlines()
+            if line.strip() and not line.strip().startswith(";")
+        ]
+        if lines:
+            return "\n".join(lines)
+    return ""
 
 
 def _txt_fields(text):
@@ -86,6 +103,31 @@ def _txt_fields(text):
         line = line.strip().strip('"')
         if "|" in line:
             return [part.strip() for part in line.split("|")]
+    return []
+
+
+def _cymru_whois(ip):
+    """Fallback over port 43: one line with ASN, prefix, CC and AS name.
+
+    The DNS service is fast but occasionally drops the deep origin names on this
+    network; Cymru's whois returns the same registry data and is not affected.
+    Only the address is sent.
+    """
+    if not WHOIS:
+        return []
+    try:
+        result = subprocess.run(
+            [WHOIS, "-h", "whois.cymru.com", f" -v {ip}"],
+            capture_output=True, text=True, timeout=6,
+        )
+    except Exception:
+        return []
+    for line in (result.stdout or "").splitlines():
+        if "|" not in line:
+            continue
+        parts = [part.strip() for part in line.split("|")]
+        if len(parts) >= 7 and parts[0].isdigit():
+            return parts
     return []
 
 
@@ -201,6 +243,21 @@ class Resolver:
                 org = self._org_for_asn(entry["asn"])
                 entry["org"] = org["org"]
                 entry["org_raw"] = org["raw"]
+
+        if not entry["found"] or not entry["org"]:
+            parts = _cymru_whois(str(address))
+            if parts:
+                asn_text = parts[0]
+                if asn_text.isdigit():
+                    entry["asn"] = int(asn_text)
+                entry["prefix"] = entry["prefix"] or parts[2] or None
+                entry["country"] = entry["country"] or (parts[3].upper() or None)
+                entry["registry"] = entry["registry"] or parts[4] or None
+                name = parts[6] if len(parts) > 6 else None
+                entry["org_raw"] = entry["org_raw"] or name
+                entry["org"] = entry["org"] or _friendly_org(name)
+                entry["found"] = bool(entry["asn"])
+
         entry["country_name"] = COUNTRY_NAMES.get(entry["country"] or "")
 
         ptr = _dig("-x", str(address))

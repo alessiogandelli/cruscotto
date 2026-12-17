@@ -11,15 +11,17 @@ It lives in its own folder and shares nothing with the sibling project
 ## What it is
 
 A single Python process (standard library only) that samples the machine every
-five seconds, keeps the last 24 hours in memory, and serves a dark dashboard built
+five seconds, keeps 24 hours of history on disk, and serves a dark dashboard built
 with plain ES modules and the vendored ECharts file.
 
 - **No ctypes.** Numbers come from `macmon`, `top`, `vm_stat`, `sysctl`, `netstat`,
   `iostat`, `ps`, `footprint`, `df`, `ifconfig`, `lsof`, `launchctl`, `brew`,
   `tailscale`, `pmset` and the oMLX HTTP API. A failing tool leaves a value empty
   and is listed in the collector errors; it can never crash the server.
-- **No database.** History is a `deque` in memory. Restarting the server starts a
-  new history; nothing stale survives.
+- **No database.** History is a `deque` backed by hourly NDJSON files in
+  `~/Library/Application Support/Cruscotto/history` (~7 MB per day). The archive
+  is reloaded at startup, so a restart or an app update no longer erases it.
+  Set `CRUSCOTTO_DATA_DIR` to use another directory.
 - **No new dependencies.** Python 3.15 from uv, no virtual environment, no pip
   packages. The only third-party file is `web/vendor/echarts.min.js` (Apache 2.0).
 
@@ -189,16 +191,37 @@ Seven views, reachable from the sidebar (hash routing, no page reloads):
 | View | What it answers |
 |---|---|
 | **Overview** | Is the machine healthy right now? Six KPI cards (CPU, memory, temperature, power, disk, network) with sparklines and honest trends, a health strip derived from measured thresholds, and the main charts. |
-| **AI & Workloads** | What is the local model doing? oMLX runtime, loaded model, installed models, token counters, prompt-cache efficiency, and a memory map of what occupies RAM. |
+| **AI & Workloads** | What are the local models doing? oMLX plus every local OpenAI-compatible server (MLX Metal, vLLM Metal) discovered on the machine, loaded models, token counters, prompt-cache efficiency, and a memory map of what occupies RAM. For vLLM it also reads `/metrics`: tok/s, queue depth, KV cache, TTFT and inter-token latency. |
 | **Resources** | CPU cores, memory composition, GPU, thermals and power in detail. |
 | **Processes** | Every process, searchable and sortable, with CPU, real memory, ownership and a detail drawer. |
 | **Storage & Network** | Volumes, disk throughput, interfaces, Tailscale state/peers, and a live map of where TCP traffic goes: endpoint, process, bytes each way, and destinations seen for the first time. |
 | **Services** | launchd agents, Homebrew services and tracked processes, with filters. |
 | **History & Diagnostics** | Peaks in the selected window, events, and the processes that ran at each peak. |
 
-A time range selector (5 m, 30 m, 1 h, 6 h, 24 h) drives every chart. Values that
+A time range selector (5 m, 30 m, 1 h, 6 h, 24 h) drives every chart. The x-axis
+always spans the selected window, even when the archive is shorter, and the top
+bar shows a "since" note until the requested span has accumulated. Values that
 need a previous sample (`…/s` rates, trends) stay empty until a second sample
 exists, rather than showing zero.
+
+The AI view reads oMLX through its admin API and discovers other local inference
+servers by scanning listening processes for `mlx_lm.server`, `vllm` and similar
+OpenAI-compatible servers, then probing `/health` and `/v1/models`. Servers on
+another port or host can be declared with `CRUSCOTTO_INFERENCE_URLS` (comma
+separated, `vllm@http://…` when the URL cannot tell the engine), or with
+`VLLM_BASE_URL` / `MLX_BASE_URL`. Counters that a server does not expose are left
+empty, not faked.
+
+vLLM and vLLM Metal expose Prometheus counters at `/metrics`, and
+`vllm_metrics.py` scrapes them on the collector tick (every 5 s). Everything there
+is aggregate: vLLM labels series by model only, with no client and no request id.
+The dashboard therefore shows generation and prompt tok/s (differences between two
+scrapes, `None` after a server restart instead of a negative rate), running and
+waiting requests, KV cache usage, TTFT/inter-token/queue percentiles from the
+histogram deltas, and the prefix-cache hit rate — not who generated a given token.
+For the "who", it reads `lsof` and lists the local processes holding an
+established connection to the port: that says who is talking to the engine right
+now, which is a different question, and the panel says so.
 
 ### Where traffic goes
 
@@ -300,7 +323,7 @@ Every endpoint is read-only except the chat proxy. JSON in, JSON out.
 | Endpoint | Purpose |
 |---|---|
 | `GET /api/now` | Latest snapshot: metrics, top processes, cores, volumes, collector errors. |
-| `GET /api/history?seconds=` | Downsampled series for charts (10 s – 24 h, max 600 points). |
+| `GET /api/history?seconds=` | Downsampled series for charts (10 s – 24 h, max 600 points) plus `oldest_ts`, the start of the archive. |
 | `GET /api/info` | Machine description (model, CPU, cores, memory, macOS, kernel). |
 | `GET /api/processes?q=&category=&sort=&order=&limit=&offset=` | Server-side filtered process list. |
 | `GET /api/process/<pid>` | One process: command line, path, children, listening ports. |
@@ -309,8 +332,8 @@ Every endpoint is read-only except the chat proxy. JSON in, JSON out.
 | `GET /api/traffic?seconds=` | Per-destination and per-process TCP bytes from nettop, with owner (ASN, org, country, PTR) for internet endpoints. |
 | `GET /api/storage` | Volumes, disk usage, swap. |
 | `GET /api/diagnostics?seconds=` | Peaks, events and the process samples at each peak. |
-| `GET /api/ai/status` | oMLX health, loaded model, totals, memory ceiling. |
-| `GET /api/ai/models` | Installed models. |
+| `GET /api/ai/status` | oMLX health plus `providers[]` for every local OpenAI-compatible server found; vLLM providers carry `engine` (scraped `/metrics`) and `clients` (lsof connections). |
+| `GET /api/ai/models` | oMLX registry and `/v1/models` from the other providers, tagged with `provider`. |
 | `GET /api/ai/usage?range=today\|yesterday\|7d\|30d\|90d\|month` | oMLX usage counters. |
 | `POST /api/ai/chat` | Streaming SSE proxy to the local model. |
 
@@ -321,10 +344,13 @@ existing client keeps working; the other endpoints are additive.
 
 ```
 collector.py        sampling loop, history deque, events, diagnostics
+history_store.py    hourly NDJSON archive, 24 h retention, reload at startup
 services.py         launchctl / brew / process / tailscale discovery, 8 s cache
 traffic.py          nettop per-socket counters, destinations, first-seen memory
 netinfo.py          ASN / organization / country / PTR lookups over DNS, cached
 ai.py               oMLX client, context builder, mode prompts, SSE passthrough
+inference.py        discover mlx_lm / vLLM Metal servers, probe /v1/models
+vllm_metrics.py     scrape vLLM /metrics, rates and percentiles, lsof clients
 server.py           stdlib HTTP server, JSON routes, chat proxy
 mac/                native SwiftUI menu bar app
   Package.swift

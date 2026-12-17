@@ -447,6 +447,7 @@ pre.command {
 
 /* ---------------------------------------------------------------- AI */
 
+#ai-providers { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
 .model-card { display: flex; flex-direction: column; gap: 4px; }
 .model-name { font-family: var(--mono); font-size: 14px; font-weight: 500; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; }
 .model-meta { font-size: 10.5px; color: var(--muted); }

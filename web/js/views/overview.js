@@ -96,7 +96,7 @@ function mount(el, ctx) {
     </div>
     <p class="footer-note">
       Data sources: macmon, top, vm_stat, iostat, netstat, ps, launchctl, tailscale and the oMLX API.
-      Everything is sampled locally every 5 seconds and kept in memory for 24 hours.
+      Everything is sampled locally every 5 seconds and kept on disk for 24 hours.
       Values that the machine cannot report are shown as — .
     </p>`;
 
