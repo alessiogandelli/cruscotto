@@ -15,6 +15,9 @@ Endpoints:
   GET  /api/ai/models           -> installed and served models, tagged by provider
   GET  /api/ai/usage?range=     -> oMLX usage history
   GET  /api/ai/providers        -> chat providers for the Playground (oMLX, local, optional OpenAI)
+  GET  /api/ai/playground/models-> providers, model metadata and machine memory for the Model Manager
+  POST /api/ai/models/load      -> load one oMLX model into memory
+  POST /api/ai/models/unload    -> unload one oMLX model from memory
   POST /api/ai/chat             -> streaming Copilot chat proxy with machine context (SSE)
   POST /api/ai/playground/chat  -> streaming plain chat proxy, no machine context (SSE)
   GET  /api/images/status       -> image-studio job status through the local proxy
@@ -265,6 +268,9 @@ class Handler(SimpleHTTPRequestHandler):
                     "providers": providers.providers(),
                     "generated_at": int(time.time() * 1000),
                 })
+            if url.path == "/api/ai/playground/models":
+                snapshot = (COLLECTOR.now().get("sample") or {}) if COLLECTOR else {}
+                return self.send_json(providers.chat_catalog(INFO, snapshot))
             if url.path == "/api/images/status":
                 return self.send_json(images.status())
             if url.path == "/api/images/models":
@@ -333,6 +339,21 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.post_copilot_chat()
             if path == "/api/ai/playground/chat":
                 return self.post_playground_chat()
+            if path in ("/api/ai/models/load", "/api/ai/models/unload"):
+                payload = self.read_payload(limit=16 * 1024)
+                if payload is None:
+                    return
+                provider_id = str(payload.get("provider") or "omlx")
+                if provider_id != "omlx":
+                    raise ai.AIError("Only oMLX supports manual load/unload; %s is managed by its own process." % provider_id, 400)
+                model_id = str(payload.get("model") or "").strip()
+                if not model_id:
+                    raise ai.AIError("model is required", 400)
+                if path.endswith("/load"):
+                    result = ai.load_model(model_id)
+                else:
+                    result = ai.unload_model(model_id)
+                return self.send_json({"ok": True, "provider": "omlx", "model": model_id, "result": result})
             if path == "/api/images/generate":
                 payload = self.read_payload(limit=64 * 1024)
                 if payload is None:

@@ -22,6 +22,9 @@ rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 cp "$BIN_DIR/Cruscotto" "$APP_DIR/Contents/MacOS/Cruscotto"
 cp "$MAC_DIR/Info.plist" "$APP_DIR/Contents/Info.plist"
+if [[ -f "$MAC_DIR/Resources/AppIcon.icns" ]]; then
+  cp "$MAC_DIR/Resources/AppIcon.icns" "$APP_DIR/Contents/Resources/AppIcon.icns"
+fi
 plutil -replace CFBundleShortVersionString -string "$VERSION" "$APP_DIR/Contents/Info.plist"
 plutil -lint "$APP_DIR/Contents/Info.plist" >/dev/null
 

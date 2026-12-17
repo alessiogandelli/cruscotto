@@ -84,7 +84,8 @@ same time.
 The app ships the shell, all nine views, the native Copilot, the Playground and
 Images:
 
-- **Dock and menu bar**: it is a regular macOS app with a permanent Dock icon,
+- **Dock and menu bar**: it is a regular macOS app with a permanent Dock icon
+  (generated locally with Qwen-Image 2.1 Turbo; `mac/Resources/AppIcon.icns`),
   so it stays reachable from the Dock, ⌘-Tab and Spotlight even when the menu
   bar is crowded or has a notch. A normal launch (or clicking the Dock icon)
   opens the dashboard window; the login item starts it with `--background` so
@@ -108,19 +109,38 @@ Images:
   server's SSE proxy with machine context attached, with Chat, Explain and
   Diagnose modes, an optional Think toggle, Markdown and code blocks, and Stop.
   The conversation stays in memory and is never sent anywhere.
-- **Playground** (plain chat): a separate AI Tools view with a provider and
-  model picker, optional system prompt, temperature, max tokens, Clear and Stop.
-  It never attaches machine metrics, events or diagnostics and has no
-  Explain/Diagnose modes: that separation is deliberate. Providers are oMLX, any
-  local OpenAI-compatible server discovered by `inference.py`, and an optional
-  OpenAI entry that appears only when `OPENAI_API_KEY` (or
-  `CRUSCOTTO_OPENAI_API_KEY`) is set in the server environment. Nothing about the
-  Mac is added to the conversation in Playground.
+- **Playground** (plain chat): a separate AI Tools view with a toolbar for
+  provider, model, live loading status, refresh and a Model Manager sheet; a
+  centered conversation with Markdown, tables, lists and syntax-highlighted
+  code; a bottom composer with Enter to send, Shift+Enter for a newline,
+  auto-growing input, Send/Stop, elapsed time and token/tok/s metadata when the
+  provider reports usage. A collapsible settings popover holds system prompt,
+  temperature, max tokens and the oMLX-only Think toggle. Conversations are
+  saved on this Mac (`~/Library/Application Support/Cruscotto/playground.json`)
+  with new/rename/delete/history, and survive switching sections. It never
+  attaches machine metrics, events or diagnostics and has no Explain/Diagnose
+  modes: that separation is deliberate. Providers are oMLX, any local
+  OpenAI-compatible server discovered by `inference.py`, and an optional OpenAI
+  entry that appears only when `OPENAI_API_KEY` (or `CRUSCOTTO_OPENAI_API_KEY`)
+  is set in the server environment.
+- **Model Manager** (from Playground → Models): lists every provider and model
+  with runtime, quantization, size on disk, context length and loaded/loading
+  state. For a selected model it shows a memory-impact panel (physical RAM,
+  current usage, available memory, model size on disk, estimated requirement,
+  expected headroom and a segmented bar with low/moderate/high/insufficient
+  guidance). oMLX models can be loaded and unloaded with one action through the
+  server proxy (`/api/ai/models/load|unload`); loading is never blocked in the
+  UI, and backend refusals (409 busy, 507 does not fit) are shown verbatim.
+  Other runtimes have no load/unload API and are shown as managed by their own
+  process rather than pretending otherwise.
 - **Images**: generates and manages images through the local image-studio API
-  (`CRUSCOTTO_IMAGE_URL`, default `http://127.0.0.1:8899`). Prompt, negative
-  prompt, model picker (Z-Image-Turbo, Qwen-Image 2.1 Turbo), size presets, steps
-  and seed; progress with step/percent/elapsed and live preview; Cancel; the
-  result with its metadata; and the gallery of generated images with delete.
+  (`CRUSCOTTO_IMAGE_URL`, default `http://127.0.0.1:8899`). Model cards for
+  Z-Image-Turbo and Qwen-Image 2.1 Turbo, prompt, negative prompt, size presets,
+  steps and seed; progress with step/percent/elapsed and live preview; Cancel;
+  the result with its metadata; and the gallery of generated images with delete.
+  Click any image (result or gallery) to open it in a borderless full-screen
+  viewer with fit/100% zoom, previous/next navigation and Esc to close. Every
+  result and gallery item can be downloaded as a PNG through a save panel.
   image-studio stays untouched and owns the queue and the files; if it is not
   running the view says so and reconnects. The server proxies its JSON and PNG
   endpoints, so the app still talks to a single host.
@@ -369,6 +389,9 @@ JSON in, JSON out.
 | `GET /api/ai/models` | oMLX registry and `/v1/models` from the other providers, tagged with `provider`. |
 | `GET /api/ai/usage?range=today\|yesterday\|7d\|30d\|90d\|month` | oMLX usage counters. |
 | `GET /api/ai/providers` | Chat providers for the Playground: oMLX, discovered local servers, optional OpenAI. |
+| `GET /api/ai/playground/models` | Providers with model metadata (quantization, disk size, RAM estimate, loaded state) and the machine memory snapshot used by the Model Manager. |
+| `POST /api/ai/models/load` | Load one oMLX model into memory (`{provider:"omlx", model}`); 409/507 from oMLX are relayed. |
+| `POST /api/ai/models/unload` | Unload one loaded oMLX model. |
 | `POST /api/ai/chat` | Copilot streaming SSE proxy (machine context, Chat/Explain/Diagnose). |
 | `POST /api/ai/playground/chat` | Playground streaming SSE proxy: plain chat, no machine context, provider + model. |
 | `GET /api/images/status` | image-studio job snapshot through the proxy (`available`, `engine_url`, job fields). |

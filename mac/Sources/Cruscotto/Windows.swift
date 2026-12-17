@@ -125,7 +125,7 @@ final class StatusItemController: NSObject {
 
 @MainActor
 final class DashboardWindowController: NSWindowController {
-    init(store: Store, actions: AppActions, copilot: CopilotViewModel) {
+    init(store: Store, actions: AppActions, copilot: CopilotViewModel, playground: PlaygroundModel) {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1440, height: 900),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -139,7 +139,7 @@ final class DashboardWindowController: NSWindowController {
         window.isReleasedWhenClosed = false
         window.contentViewController = NSHostingController(
             rootView: AnyView(
-                RootView(store: store, actions: actions, copilot: copilot)
+                RootView(store: store, actions: actions, copilot: copilot, playground: playground)
             )
         )
         // The hosting controller adopts its fitting size (the view minimum), so

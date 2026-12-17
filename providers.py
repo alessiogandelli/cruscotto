@@ -158,3 +158,222 @@ def provider_key(provider):
     if kind == "openai":
         return openai_key()
     return None
+
+
+# ---------------------------------------------------------------------------
+# Rich model catalog for the Playground model manager (metadata + RAM impact)
+
+import re as _re
+
+_DISK_CACHE = {}
+_DISK_LOCK = threading.Lock()
+DISK_CACHE_SECONDS = 300
+_QUANT_RE = _re.compile(
+    r"(iq\d[_a-z0-9]*|q\d[_a-z0-9]*|\d+bit|bf16|fp16|fp8|mxfp4)",
+    _re.IGNORECASE,
+)
+
+
+def _quantization(model):
+    for text in (model.get("id"), model.get("display_name")):
+        if not isinstance(text, str):
+            continue
+        match = _QUANT_RE.search(text)
+        if match:
+            token = match.group(1).lower()
+            if token.endswith("bit"):
+                return token.replace("bit", "-bit")
+            return token.upper()
+    return None
+
+
+def _disk_size(path):
+    """Recursive size of a model directory, cached for a few minutes."""
+    if not isinstance(path, str) or not path:
+        return None
+    now = time.time()
+    with _DISK_LOCK:
+        hit = _DISK_CACHE.get(path)
+        if hit and now - hit[0] < DISK_CACHE_SECONDS:
+            return hit[1]
+    total = 0
+    try:
+        if os.path.isfile(path):
+            total = os.path.getsize(path)
+        elif os.path.isdir(path):
+            for root, _dirs, files in os.walk(path):
+                for name in files:
+                    try:
+                        total += os.path.getsize(os.path.join(root, name))
+                    except OSError:
+                        continue
+        else:
+            total = None
+    except OSError:
+        total = None
+    if total is not None and total <= 0:
+        total = None
+    with _DISK_LOCK:
+        _DISK_CACHE[path] = (now, total)
+    return total
+
+
+def _omlx_models_detailed():
+    catalog = ai.models().get("models") or []
+    items = []
+    for model in catalog:
+        model_id = model.get("id")
+        if not model_id or model.get("is_helper") or model.get("is_hidden"):
+            continue
+        if "embed" in str(model_id).lower() or model.get("model_type") == "embedding":
+            continue
+        estimated = model.get("estimated_size")
+        actual = model.get("actual_size")
+        items.append({
+            "id": model_id,
+            "display_name": model.get("display_name"),
+            "provider_id": "omlx",
+            "provider": "oMLX",
+            "runtime": "oMLX / MLX",
+            "loaded": bool(model.get("loaded")),
+            "is_loading": bool(model.get("is_loading")),
+            "is_default": bool(model.get("is_default")),
+            "is_helper": False,
+            "engine_type": model.get("engine_type"),
+            "model_type": model.get("model_type"),
+            "context_length": model.get("context_length"),
+            "pinned": bool(model.get("pinned")),
+            "quantization": _quantization(model),
+            "size_on_disk_bytes": _disk_size(model.get("path")),
+            "estimated_ram_bytes": estimated if isinstance(estimated, (int, float)) and estimated > 0 else None,
+            "actual_ram_bytes": actual if isinstance(actual, (int, float)) and actual > 0 else None,
+            "can_load": not bool(model.get("loaded")) and not bool(model.get("is_loading")),
+            "can_unload": bool(model.get("loaded")) and not bool(model.get("is_loading")),
+        })
+    return items
+
+
+def _memory_snapshot(status, info, snapshot):
+    total = info.get("mem_total") or snapshot.get("mem_total")
+    used = snapshot.get("ram_used")
+    available = None
+    if isinstance(total, (int, float)) and isinstance(used, (int, float)):
+        available = max(total - used, 0)
+    memory = status.get("memory") or {}
+    engine_used = memory.get("used_bytes")
+    engine_ceiling = memory.get("max_bytes")
+    if engine_used is None:
+        engine_used = ((status.get("server") or {}).get("model_memory_used"))
+    if engine_ceiling is None:
+        engine_ceiling = ((status.get("server") or {}).get("model_memory_max"))
+    return {
+        "physical_ram_bytes": total,
+        "current_used_bytes": used,
+        "available_bytes": available,
+        "swap_used_bytes": snapshot.get("swap_used"),
+        "pressure_pct": snapshot.get("mem_pressure"),
+        "engine_used_bytes": engine_used,
+        "engine_ceiling_bytes": engine_ceiling,
+        "active_model": status.get("active_model"),
+        "loaded_models": status.get("loaded_models") or [],
+        "loading_models": status.get("loading_models") or [],
+    }
+
+
+def chat_catalog(info=None, snapshot=None):
+    """Providers plus per-model metadata and the machine memory snapshot."""
+    info = info or {}
+    snapshot = snapshot or {}
+    status = ai.status()
+    memory = _memory_snapshot(status, info, snapshot)
+    omlx = _omlx_provider()
+    omlx_models = _omlx_models_detailed()
+    omlx["models"] = [model["id"] for model in omlx_models]
+    omlx["model_details"] = omlx_models
+    omlx["can_load"] = True
+    omlx["can_unload"] = True
+    result = [omlx]
+
+    for item in inference.providers():
+        simple = _local_provider(item)
+        simple["can_load"] = False
+        simple["can_unload"] = False
+        simple["runtime"] = item.get("name") or item.get("kind") or "Local server"
+        details = []
+        for model_id in simple.get("models") or []:
+            details.append({
+                "id": model_id,
+                "display_name": None,
+                "provider_id": simple["id"],
+                "provider": simple["name"],
+                "runtime": simple["runtime"],
+                "loaded": model_id == item.get("active_model"),
+                "is_loading": False,
+                "is_default": model_id == simple.get("default_model"),
+                "is_helper": False,
+                "engine_type": simple.get("kind"),
+                "model_type": simple.get("kind"),
+                "context_length": None,
+                "pinned": False,
+                "quantization": _quantization({"id": model_id}),
+                "size_on_disk_bytes": None,
+                "estimated_ram_bytes": None,
+                "actual_ram_bytes": None,
+                "can_load": False,
+                "can_unload": False,
+            })
+        simple["model_details"] = details
+        result.append(simple)
+
+    key = openai_key()
+    if key:
+        base_url = openai_base_url()
+        found = _openai_models(key, base_url)
+        models = found["models"]
+        configured = (os.environ.get("OPENAI_MODEL") or "").strip() or None
+        if configured and configured not in models:
+            models = [configured] + models
+        default_model = configured if configured in models else (models[0] if models else None)
+        details = [{
+            "id": model_id,
+            "display_name": None,
+            "provider_id": "openai",
+            "provider": "OpenAI",
+            "runtime": "OpenAI API",
+            "loaded": True,
+            "is_loading": False,
+            "is_default": model_id == default_model,
+            "is_helper": False,
+            "engine_type": "openai",
+            "model_type": "llm",
+            "context_length": None,
+            "pinned": False,
+            "quantization": None,
+            "size_on_disk_bytes": None,
+            "estimated_ram_bytes": None,
+            "actual_ram_bytes": None,
+            "can_load": False,
+            "can_unload": False,
+        } for model_id in models]
+        result.append({
+            "id": "openai",
+            "name": "OpenAI",
+            "kind": "openai",
+            "base_url": base_url,
+            "available": bool(not found["error"] and models),
+            "error": found["error"],
+            "models": models,
+            "default_model": default_model,
+            "local": False,
+            "auth": "server",
+            "can_load": False,
+            "can_unload": False,
+            "runtime": "OpenAI API",
+            "model_details": details,
+        })
+
+    return {
+        "generated_at": int(time.time() * 1000),
+        "memory": memory,
+        "providers": result,
+    }

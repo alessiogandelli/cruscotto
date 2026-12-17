@@ -239,11 +239,34 @@ def models(force=False):
             "context_length": model.get("model_context_length"),
             "source_repo_id": model.get("source_repo_id"),
             "pinned": bool(model.get("pinned")),
+            "path": model.get("model_path") or model.get("source_path"),
         })
     result = {"models": items, "generated_at": int(now * 1000), "error": None}
     with _lock:
         _models_cache = (now, result)
     return result
+
+
+def load_model(model_id, timeout=900):
+    """Ask oMLX to load one model into memory (blocks until loaded)."""
+    from urllib.parse import quote
+    if not model_id:
+        raise AIError("model is required", 400)
+    return _request(
+        "/admin/api/models/%s/load" % quote(str(model_id), safe=""),
+        timeout=timeout, method="POST", payload={},
+    )
+
+
+def unload_model(model_id, timeout=120):
+    """Ask oMLX to release one loaded model from memory."""
+    from urllib.parse import quote
+    if not model_id:
+        raise AIError("model is required", 400)
+    return _request(
+        "/admin/api/models/%s/unload" % quote(str(model_id), safe=""),
+        timeout=timeout, method="POST", payload={},
+    )
 
 
 def usage(range_name="today", force=False):

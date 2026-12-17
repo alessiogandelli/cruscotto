@@ -15,13 +15,15 @@ struct ImagesView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 14) {
                 if !model.available, !(model.engineError ?? "").isEmpty {
                     ErrorNote(title: "Image engine unavailable", message: offlineMessage)
                 }
-                HStack(alignment: .top, spacing: 12) {
+                HStack(alignment: .top, spacing: 14) {
                     composerPanel
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
                     resultPanel
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
                 galleryPanel
             }
@@ -63,13 +65,13 @@ struct ImagesView: View {
 
     private var composerPanel: some View {
         Panel("Generate", subtitle: "Local image engine · one job at a time") {
-            VStack(alignment: .leading, spacing: 9) {
+            VStack(alignment: .leading, spacing: 10) {
                 VStack(alignment: .leading, spacing: 4) {
                     fieldLabel("Prompt")
                     TextField("Describe the image…", text: $model.prompt, axis: .vertical)
                         .textFieldStyle(.roundedBorder)
-                        .font(Theme.sans(11.5))
-                        .lineLimit(3...6)
+                        .font(Theme.sans(12))
+                        .lineLimit(3...7)
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     fieldLabel("Negative prompt (optional)")
@@ -79,25 +81,31 @@ struct ImagesView: View {
                         .lineLimit(1...2)
                 }
 
-                HStack(alignment: .bottom, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        fieldLabel("Model")
-                        Picker("Model", selection: Binding(
-                            get: { model.selectedModelID },
-                            set: { model.selectedModelID = $0 }
-                        )) {
-                            if model.models.isEmpty {
-                                Text("No models").tag("")
-                            }
+                VStack(alignment: .leading, spacing: 5) {
+                    fieldLabel("Model")
+                    if model.models.isEmpty {
+                        Text(model.available ? "Reading models…" : "No models available.")
+                            .font(Theme.sans(10.5))
+                            .foregroundStyle(Theme.muted2)
+                    } else {
+                        HStack(spacing: 8) {
                             ForEach(model.models) { item in
-                                Text(item.label ?? item.id).tag(item.id)
+                                modelCard(item)
                             }
                         }
-                        .labelsHidden()
-                        .pickerStyle(.menu)
-                        .frame(minWidth: 170)
-                        .disabled(model.models.isEmpty)
+                        if let current = model.currentModel {
+                            let detail = [current.subtitle, current.note].compactMap { $0 }.joined(separator: " · ")
+                            if !detail.isEmpty {
+                                Text(detail)
+                                    .font(Theme.sans(9.5))
+                                    .foregroundStyle(Theme.muted2)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
                     }
+                }
+
+                HStack(alignment: .bottom, spacing: 12) {
                     VStack(alignment: .leading, spacing: 3) {
                         fieldLabel("Size")
                         Picker("Size", selection: sizeBinding) {
@@ -107,7 +115,7 @@ struct ImagesView: View {
                         }
                         .labelsHidden()
                         .pickerStyle(.menu)
-                        .frame(width: 110)
+                        .frame(width: 120)
                     }
                     VStack(alignment: .leading, spacing: 3) {
                         fieldLabel("Steps")
@@ -123,18 +131,9 @@ struct ImagesView: View {
                         TextField("random", text: $model.seedText)
                             .textFieldStyle(.roundedBorder)
                             .font(Theme.mono(11))
-                            .frame(width: 120)
+                            .frame(width: 130)
                     }
-                }
-
-                if let current = model.currentModel {
-                    let detail = [current.subtitle, current.note].compactMap { $0 }.joined(separator: " · ")
-                    if !detail.isEmpty {
-                        Text(detail)
-                            .font(Theme.sans(9.5))
-                            .foregroundStyle(Theme.muted2)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+                    Spacer(minLength: 0)
                 }
 
                 HStack(spacing: 8) {
@@ -142,14 +141,20 @@ struct ImagesView: View {
                         model.generate()
                     } label: {
                         Label("Generate", systemImage: "wand.and.stars")
-                            .font(Theme.sans(11, weight: .medium))
+                            .font(Theme.sans(11.5, weight: .medium))
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.regular)
                     .disabled(model.busy || !model.available || model.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    Button("Cancel") { model.cancel() }
-                        .controlSize(.regular)
-                        .disabled(!model.busy)
+                    Button {
+                        model.cancel()
+                    } label: {
+                        Label("Cancel", systemImage: "stop.fill")
+                            .font(Theme.sans(11, weight: .medium))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.regular)
+                    .disabled(!model.busy)
                     Spacer()
                     if let job = model.job, job.isActive {
                         Text("\(String(format: "%.0f", job.percent ?? 0))% · \(String(format: "%.1f", job.elapsed ?? 0)) s")
@@ -158,12 +163,12 @@ struct ImagesView: View {
                     }
                 }
 
-                if let sole = model.actionError, !sole.isEmpty {
+                if let message = model.actionError, !message.isEmpty {
                     HStack(spacing: 5) {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .font(.system(size: 9))
                             .foregroundStyle(Theme.critical)
-                        Text(sole)
+                        Text(message)
                             .font(Theme.sans(10))
                             .foregroundStyle(Theme.muted)
                             .lineLimit(3)
@@ -176,7 +181,48 @@ struct ImagesView: View {
                 }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
+    private func modelCard(_ item: ImageModelInfo) -> some View {
+        let selected = item.id == model.selectedModelID
+        let disabled = item.available == false
+        return Button {
+            model.selectedModelID = item.id
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 5) {
+                    Text(item.label ?? item.id)
+                        .font(Theme.sans(11.5, weight: .semibold))
+                        .foregroundStyle(selected ? Theme.text : Theme.text2)
+                        .lineLimit(1)
+                    Spacer(minLength: 2)
+                    if selected {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.primary)
+                    }
+                }
+                Text(item.subtitle ?? (item.available == true ? "Available" : "Not installed"))
+                    .font(Theme.sans(9.5))
+                    .foregroundStyle(Theme.muted2)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(selected ? Theme.primary.opacity(0.12) : Theme.surface)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(selected ? Theme.primary : Theme.borderSoft, lineWidth: selected ? 1.5 : 1)
+            )
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+        .opacity(disabled ? 0.5 : 1)
+        .help(item.note ?? item.label ?? item.id)
     }
 
     private var sizeBinding: Binding<String> {
@@ -236,39 +282,41 @@ struct ImagesView: View {
     private var resultPanel: some View {
         Panel("Result", subtitle: resultSubtitle) {
             VStack(alignment: .leading, spacing: 10) {
-                if let selected = model.selectedGalleryImage {
-                    ServerImageView(url: fullURL(selected.proxyUrl))
-                        .frame(maxWidth: .infinity, minHeight: 220, maxHeight: 360)
-                        .background(Theme.deep)
-                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    if let meta = selected.meta {
-                        KeyValueGrid(rows: galleryRows(selected, meta: meta))
-                    }
-                } else if let job = model.job, job.isActive {
-                    if let preview = job.previewUrl {
-                        ServerImageView(url: fullURL(preview))
-                            .frame(maxWidth: .infinity, minHeight: 220, maxHeight: 360)
-                            .background(Theme.deep)
-                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    } else {
-                        VStack(spacing: 8) {
-                            ProgressView().controlSize(.small)
-                            Text("Waiting for the first preview…")
-                                .font(Theme.sans(10.5))
-                                .foregroundStyle(Theme.muted)
+                if let job = model.job, job.isActive {
+                    resultCanvas {
+                        if let preview = job.previewUrl {
+                            ServerImageView(url: fullURL(preview))
+                                .frame(maxWidth: .infinity, minHeight: 240, maxHeight: 380)
+                        } else {
+                            VStack(spacing: 8) {
+                                ProgressView().controlSize(.small)
+                                Text("Waiting for the first preview…")
+                                    .font(Theme.sans(10.5))
+                                    .foregroundStyle(Theme.muted)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 240, maxHeight: 380)
                         }
-                        .frame(maxWidth: .infinity, minHeight: 180)
-                        .background(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.deep)
-                        )
                     }
                 } else if let job = model.job, job.status == "done" || job.status == "error" || job.status == "cancelled" {
                     if let image = job.image, !image.isEmpty, job.status == "done" {
                         let encoded = image.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? image
-                        ServerImageView(url: fullURL("/api/images/file/" + encoded))
-                            .frame(maxWidth: .infinity, minHeight: 220, maxHeight: 360)
-                            .background(Theme.deep)
-                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        resultCanvas {
+                            ZStack(alignment: .topTrailing) {
+                                ServerImageView(url: fullURL("/api/images/file/" + encoded))
+                                    .frame(maxWidth: .infinity, minHeight: 240, maxHeight: 380)
+                                    .contentShape(Rectangle())
+                                    .onTapGesture { model.openJobViewer(serverURL: store.serverURLString) }
+                                HStack(spacing: 5) {
+                                    overlayButton("arrow.up.left.and.arrow.down.right", help: "Open full screen") {
+                                        model.openJobViewer(serverURL: store.serverURLString)
+                                    }
+                                    overlayButton("square.and.arrow.down", help: "Download PNG") {
+                                        model.downloadJobImage(job, serverURL: store.serverURLString)
+                                    }
+                                }
+                                .padding(8)
+                            }
+                        }
                     } else if job.status == "error" {
                         EmptyNote(text: "The last generation failed: \(job.message ?? "unknown error")")
                     } else {
@@ -280,18 +328,43 @@ struct ImagesView: View {
                 }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
+    private func resultCanvas<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        content()
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.deep)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(Theme.borderSoft, lineWidth: 1)
+            )
+    }
+
+    private func overlayButton(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(Theme.text)
+                .frame(width: 26, height: 26)
+                .background(
+                    Circle().fill(Theme.surface.opacity(0.92))
+                )
+                .overlay(
+                    Circle().strokeBorder(Theme.border, lineWidth: 1)
+                )
+        }
+        .buttonStyle(.plain)
+        .help(help)
     }
 
     private var resultSubtitle: String {
-        if let selected = model.selectedGalleryImage {
-            return "Gallery · \(selected.name)"
-        }
         if let job = model.job, let status = job.status, !status.isEmpty, status != "unavailable" {
-            let model = job.modelLabel ?? job.model ?? "image engine"
-            return "\(model) · \(status)"
+            let modelName = job.modelLabel ?? job.model ?? "image engine"
+            return "\(modelName) · \(status)"
         }
-        return "The last generated image or the selected gallery item"
+        return "Click the image to open it full screen"
     }
 
     private func jobRows(_ job: ImageJob) -> [(String, String)] {
@@ -306,69 +379,64 @@ struct ImagesView: View {
         return rows
     }
 
-    private func galleryRows(_ image: GalleryImage, meta: GalleryMeta) -> [(String, String)] {
-        var rows: [(String, String)] = [("File", image.name)]
-        if let model = meta.model { rows.append(("Model", model)) }
-        if let width = meta.width, let height = meta.height { rows.append(("Size", "\(width) × \(height)")) }
-        if let steps = meta.steps { rows.append(("Steps", "\(steps)")) }
-        if let seed = meta.seed { rows.append(("Seed", String(format: "%.0f", seed))) }
-        if let elapsed = meta.generationTimeSeconds { rows.append(("Time", String(format: "%.1f s", elapsed))) }
-        if let prompt = meta.prompt, !prompt.isEmpty { rows.append(("Prompt", prompt)) }
-        if let negative = meta.negativePrompt, !negative.isEmpty { rows.append(("Negative", negative)) }
-        return rows
-    }
-
     // MARK: - Gallery
 
     private var galleryPanel: some View {
-        Panel("Gallery", subtitle: "\(model.gallery.count) images saved by image-studio · click to view, trash to delete") {
+        Panel("Gallery", subtitle: "\(model.gallery.count) images saved by image-studio · click an image to open it full screen") {
             if let error = model.galleryError, model.gallery.isEmpty {
                 ErrorNote(title: "Cannot list images", message: error)
             } else if model.gallery.isEmpty {
                 EmptyNote(text: "No images yet. They appear here as soon as a generation finishes.")
             } else {
                 ScrollView {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 154), spacing: 10)], spacing: 10) {
-                        ForEach(model.gallery) { item in
-                            galleryCell(item)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 168), spacing: 10)], spacing: 10) {
+                        ForEach(Array(model.gallery.enumerated()), id: \.element.id) { index, item in
+                            galleryCell(item, index: index)
                         }
                     }
                     .padding(.vertical, 2)
                 }
-                .frame(maxHeight: 430)
+                .frame(maxHeight: 460)
             }
         }
     }
 
-    private func galleryCell(_ item: GalleryImage) -> some View {
-        let selected = model.selectedImageName == item.name
-        return VStack(alignment: .leading, spacing: 4) {
-            ZStack(alignment: .topTrailing) {
+    private func galleryCell(_ item: GalleryImage, index: Int) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Button {
+                model.openGalleryViewer(at: index, serverURL: store.serverURLString)
+            } label: {
                 ServerImageView(url: fullURL(item.proxyUrl))
-                    .frame(height: 118)
+                    .frame(height: 124)
                     .frame(maxWidth: .infinity)
                     .background(Theme.deep)
                     .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                Button {
-                    model.pendingDelete = item.name
-                } label: {
-                    Image(systemName: "trash")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(Theme.text2)
-                        .padding(5)
-                        .background(
-                            Circle().fill(Theme.surface.opacity(0.9))
-                        )
-                }
-                .buttonStyle(.borderless)
-                .help("Delete \(item.name)")
-                .padding(5)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .strokeBorder(Theme.borderSoft, lineWidth: 1)
+                    )
             }
-            Text(item.name)
-                .font(Theme.mono(9))
-                .foregroundStyle(Theme.muted)
-                .lineLimit(1)
-                .truncationMode(.middle)
+            .buttonStyle(.plain)
+            .help("Open \(item.name) full screen")
+
+            HStack(spacing: 4) {
+                Text(item.name)
+                    .font(Theme.mono(8.5))
+                    .foregroundStyle(Theme.muted)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 2)
+                iconButton("arrow.up.left.and.arrow.down.right", help: "Open full screen") {
+                    model.openGalleryViewer(at: index, serverURL: store.serverURLString)
+                }
+                iconButton("square.and.arrow.down", help: "Download PNG") {
+                    model.downloadGallery(item, serverURL: store.serverURLString)
+                }
+                iconButton("trash", help: "Delete \(item.name)") {
+                    model.pendingDelete = item.name
+                }
+            }
+
             if let prompt = item.meta?.prompt, !prompt.isEmpty {
                 Text(prompt)
                     .font(Theme.sans(9.5))
@@ -390,19 +458,26 @@ struct ImagesView: View {
                 }
             }
         }
-        .padding(6)
+        .padding(7)
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.surface)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(selected ? Theme.primary : Theme.borderSoft, lineWidth: selected ? 1.5 : 1)
+                .strokeBorder(Theme.borderSoft, lineWidth: 1)
         )
-        .contentShape(Rectangle())
-        .onTapGesture {
-            model.selectedImageName = selected ? nil : item.name
+    }
+
+    private func iconButton(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 9.5, weight: .medium))
+                .foregroundStyle(Theme.muted)
+                .frame(width: 20, height: 20)
+                .contentShape(Rectangle())
         }
-        .help("Click to show in Result; use the trash button to delete")
+        .buttonStyle(.plain)
+        .help(help)
     }
 
     // MARK: - URLs

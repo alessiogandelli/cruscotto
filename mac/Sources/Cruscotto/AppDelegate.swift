@@ -7,6 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let actions = AppActions()
     let updater = Updater()
     let copilot = CopilotViewModel()
+    let playground = PlaygroundModel()
 
     private var statusController: StatusItemController?
     private var dashboard: DashboardWindowController?
@@ -22,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let fullSnapshotPath: String?
     private let popoverSnapshotPath: String?
     private let settingsSnapshotPath: String?
+    private let modelManagerSnapshotPath: String?
 
     override init() {
         var overrideURL: String?
@@ -30,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var fullSnapshot: String?
         var popoverSnapshot: String?
         var settingsSnapshot: String?
+        var modelManagerSnapshot: String?
         var initialView: String?
         var initialRange: Int?
         var checkUpdates = false
@@ -71,6 +74,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 arguments.removeFirst()
             } else if argument.hasPrefix("--snapshot-settings=") {
                 settingsSnapshot = String(argument.dropFirst("--snapshot-settings=".count))
+            } else if argument == "--snapshot-models", let value = arguments.first {
+                modelManagerSnapshot = value
+                arguments.removeFirst()
+            } else if argument.hasPrefix("--snapshot-models=") {
+                modelManagerSnapshot = String(argument.dropFirst("--snapshot-models=".count))
             } else if argument == "--view", let value = arguments.first {
                 initialView = value
                 arguments.removeFirst()
@@ -108,7 +116,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // A normal launch (Finder, Dock, Spotlight) opens the dashboard. The
         // login item passes --background so it only adds the menu bar item and
         // the Dock icon; the dashboard opens when the user asks for it.
-        launchDashboard = showDashboard || snapshot != nil || !backgroundLaunch
+        launchDashboard = showDashboard || snapshot != nil || modelManagerSnapshot != nil || !backgroundLaunch
         checkUpdatesFlag = checkUpdates
         installUpdateFlag = installUpdate
         self.copilotPrompt = copilotPrompt
@@ -124,6 +132,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         fullSnapshotPath = fullSnapshot
         popoverSnapshotPath = popoverSnapshot
         settingsSnapshotPath = settingsSnapshot
+        modelManagerSnapshotPath = modelManagerSnapshot
         store = Store(overrideURL: overrideURL)
         if openCopilot {
             store.copilotOpen = true
@@ -197,10 +206,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 )
             }
         }
+        if let modelManagerSnapshotPath {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+                guard let self else { return }
+                self.renderSnapshot(
+                    ModelManagerView(
+                        store: self.store,
+                        initialProviderID: "omlx",
+                        initialModelID: "Qwen4-35B-A3B-4bit",
+                        onUse: { _, _ in },
+                        onClose: {}
+                    ),
+                    width: 900,
+                    to: modelManagerSnapshotPath
+                )
+            }
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         store.stop()
+        playground.shutdown()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -239,7 +265,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func openDashboard() {
         if dashboard == nil {
-            dashboard = DashboardWindowController(store: store, actions: actions, copilot: copilot)
+            dashboard = DashboardWindowController(store: store, actions: actions, copilot: copilot, playground: playground)
         }
         dashboard?.show()
     }

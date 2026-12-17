@@ -4,6 +4,7 @@ struct RootView: View {
     let store: Store
     let actions: AppActions
     let copilot: CopilotViewModel
+    let playground: PlaygroundModel
 
     private var content: some View {
         VStack(spacing: 0) {
@@ -35,7 +36,7 @@ struct RootView: View {
                 case .infra:
                     InfrastructureView(store: store)
                 case .playground:
-                    PlaygroundView(store: store)
+                    PlaygroundView(store: store, model: playground)
                 case .images:
                     ImagesView(store: store)
                 case .history:

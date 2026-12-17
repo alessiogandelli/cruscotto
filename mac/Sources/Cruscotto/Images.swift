@@ -26,6 +26,99 @@ final class ImagesModel: ObservableObject {
     private var client: APIClient?
     private var pollTask: Task<Void, Never>?
     private var serverURL: String?
+    private var viewerController: ImageViewerWindowController?
+
+    // MARK: Full-screen viewer and downloads
+
+    private func encodedName(_ name: String) -> String {
+        name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? name
+    }
+
+    private func galleryMetaText(_ item: GalleryImage) -> String? {
+        guard let meta = item.meta else { return nil }
+        let parts = [
+            meta.model,
+            (meta.width != nil && meta.height != nil) ? "\(meta.width ?? 0) × \(meta.height ?? 0)" : nil,
+            meta.generationTimeSeconds.map { String(format: "%.1f s", $0) },
+            meta.seed.map { "seed \(String(format: "%.0f", $0))" },
+        ].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    private func galleryViewerItems() -> [ImageViewerItem] {
+        gallery.map { item in
+            ImageViewerItem(
+                name: item.name,
+                imagePath: item.proxyUrl ?? "/api/images/file/" + encodedName(item.name),
+                prompt: item.meta?.prompt,
+                meta: galleryMetaText(item)
+            )
+        }
+    }
+
+    private func makeViewer(items: [ImageViewerItem], startIndex: Int, serverURL: String) {
+        guard !items.isEmpty else { return }
+        viewerController?.close()
+        let controller = ImageViewerWindowController(
+            items: items,
+            startIndex: startIndex,
+            serverURL: serverURL,
+            onDownload: { [weak self] item in
+                self?.download(item: item, serverURL: serverURL)
+            }
+        )
+        viewerController = controller
+        controller.show()
+    }
+
+    func openGalleryViewer(at index: Int, serverURL: String) {
+        let items = galleryViewerItems()
+        guard items.indices.contains(index) else { return }
+        makeViewer(items: items, startIndex: index, serverURL: serverURL)
+    }
+
+    func openJobViewer(serverURL: String) {
+        let items = galleryViewerItems()
+        guard let job = job, let image = job.image, !image.isEmpty, job.status == "done" else {
+            if !items.isEmpty { makeViewer(items: items, startIndex: 0, serverURL: serverURL) }
+            return
+        }
+        if let index = items.firstIndex(where: { $0.name == image }) {
+            makeViewer(items: items, startIndex: index, serverURL: serverURL)
+            return
+        }
+        var metaParts = [job.modelLabel ?? job.model]
+        if let width = job.width, let height = job.height { metaParts.append("\(width) × \(height)") }
+        if let steps = job.steps { metaParts.append("\(steps) steps") }
+        if let elapsed = job.elapsed { metaParts.append(String(format: "%.1f s", elapsed)) }
+        let jobItem = ImageViewerItem(
+            name: image,
+            imagePath: "/api/images/file/" + encodedName(image),
+            prompt: job.prompt,
+            meta: metaParts.compactMap { $0 }.joined(separator: " · ")
+        )
+        makeViewer(items: [jobItem] + items, startIndex: 0, serverURL: serverURL)
+    }
+
+    func download(item: ImageViewerItem, serverURL: String) {
+        actionError = nil
+        ImageDownloader.download(serverURL: serverURL, path: item.imagePath, filename: item.name) { [weak self] error in
+            Task { @MainActor in
+                if let error { self?.actionError = "Download failed: \(error)" }
+            }
+        }
+    }
+
+    func downloadGallery(_ item: GalleryImage, serverURL: String) {
+        let path = item.proxyUrl ?? "/api/images/file/" + encodedName(item.name)
+        download(item: ImageViewerItem(name: item.name, imagePath: path, prompt: nil, meta: nil), serverURL: serverURL)
+    }
+
+    func downloadJobImage(_ job: ImageJob, serverURL: String) {
+        guard let image = job.image, !image.isEmpty else { return }
+        let path = "/api/images/file/" + encodedName(image)
+        download(item: ImageViewerItem(name: image, imagePath: path, prompt: nil, meta: nil), serverURL: serverURL)
+    }
 
     func start(serverURL: String) {
         if self.serverURL == serverURL, pollTask != nil { return }
