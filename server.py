@@ -14,7 +14,17 @@ Endpoints:
   GET  /api/ai/status           -> oMLX + local OpenAI-compatible servers
   GET  /api/ai/models           -> installed and served models, tagged by provider
   GET  /api/ai/usage?range=     -> oMLX usage history
-  POST /api/ai/chat             -> streaming chat proxy (SSE)
+  GET  /api/ai/providers        -> chat providers for the Playground (oMLX, local, optional OpenAI)
+  POST /api/ai/chat             -> streaming Copilot chat proxy with machine context (SSE)
+  POST /api/ai/playground/chat  -> streaming plain chat proxy, no machine context (SSE)
+  GET  /api/images/status       -> image-studio job status through the local proxy
+  GET  /api/images/models       -> image models available in image-studio
+  GET  /api/images/gallery      -> generated images with proxy URLs
+  GET  /api/images/file/<name>  -> image bytes from image-studio
+  GET  /api/images/preview/<job>/<name> -> live preview bytes from image-studio
+  POST /api/images/generate     -> start a generation in image-studio
+  POST /api/images/cancel       -> cancel the running generation
+  POST /api/images/delete       -> delete one generated image
   GET  /download/<file>         -> app releases for the client updater
   GET  /                        -> the dashboard in web/
 """
@@ -27,17 +37,47 @@ import sys
 import threading
 import time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load_dotenv(path):
+    """Load KEY=VALUE lines from .env without overriding the real environment."""
+    if not os.path.isfile(path):
+        return
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            for raw in handle:
+                line = raw.strip()
+                if not line or line.startswith("#"):
+                    continue
+                if line.startswith("export "):
+                    line = line[len("export "):].strip()
+                key, sep, value = line.partition("=")
+                key = key.strip()
+                if not sep or not key or key in os.environ:
+                    continue
+                value = value.strip()
+                if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+                    value = value[1:-1]
+                os.environ[key] = value
+    except OSError:
+        pass
+
+
+_load_dotenv(os.path.join(HERE, ".env"))
+sys.path.insert(0, HERE)
 import ai
+import chat
 import collector
+import images
 import inference
+import providers
 import services
 import traffic
 import vllm_metrics
 
-HERE = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(HERE, "web")
 RELEASE_DIR = os.path.join(HERE, "mac", "dist", "release")
 
@@ -220,53 +260,141 @@ class Handler(SimpleHTTPRequestHandler):
             if url.path == "/api/ai/usage":
                 range_name = (query.get("range", ["today"])[0] or "today")
                 return self.send_json(ai.usage(range_name))
+            if url.path == "/api/ai/providers":
+                return self.send_json({
+                    "providers": providers.providers(),
+                    "generated_at": int(time.time() * 1000),
+                })
+            if url.path == "/api/images/status":
+                return self.send_json(images.status())
+            if url.path == "/api/images/models":
+                return self.send_json(images.models())
+            if url.path == "/api/images/gallery":
+                return self.send_json(images.gallery())
+            if url.path.startswith("/api/images/file/"):
+                content_type, body = images.asset(unquote(url.path[len("/api/images/file/"):]))
+                return self.send_bytes(content_type, body)
+            if url.path.startswith("/api/images/preview/"):
+                rest = url.path[len("/api/images/preview/"):]
+                parts = rest.split("/", 1)
+                if len(parts) != 2:
+                    return self.send_json({"error": "invalid preview path"}, 400)
+                content_type, body = images.preview(unquote(parts[0]), unquote(parts[1]))
+                return self.send_bytes(content_type, body)
             if url.path.startswith("/download/"):
                 return self.download(url.path)
             if url.path.startswith("/api/"):
                 return self.send_json({"error": "unknown endpoint"}, 404)
             return super().do_GET()
+        except images.ImageEngineError as error:
+            self.send_json({"error": str(error)}, error.code or 502)
         except (BrokenPipeError, ConnectionResetError):
             pass  # the browser closed the connection, nothing to report
         except Exception as error:
             self.send_json({"error": f"{type(error).__name__}: {error}"}, 500)
 
-    def do_POST(self):
-        url = urlparse(self.path)
-        if url.path != "/api/ai/chat":
-            return self.send_json({"error": "unknown endpoint"}, 404)
+    def send_bytes(self, content_type, body):
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def read_payload(self, limit=512 * 1024, allow_empty=False):
+        """Read one JSON object body or send the matching error response."""
         try:
             length = int(self.headers.get("Content-Length") or 0)
-            if length <= 0:
-                return self.send_json({"error": "empty request body"}, 400)
-            if length > 512 * 1024:
-                return self.send_json({"error": "request body too large"}, 413)
-            try:
-                payload = json.loads(self.rfile.read(length).decode("utf-8", "replace"))
-            except ValueError:
-                return self.send_json({"error": "invalid JSON"}, 400)
-            if not isinstance(payload, dict):
-                return self.send_json({"error": "invalid request"}, 400)
-            mode = payload.get("mode")
-            if mode not in ("chat", "diagnose", "explain"):
-                mode = "chat"
-            focus = payload.get("focus") if isinstance(payload.get("focus"), dict) else None
-            seconds = int(payload.get("range_seconds") or 1800)
-            seconds = min(max(seconds, 60), collector.HISTORY_SECONDS)
-            context, context_text = ai.build_context(COLLECTOR, INFO, mode, focus, seconds, traffic=TRAFFIC)
-            response, model = ai.prepare_chat(payload, context_text, mode)
+        except ValueError:
+            length = 0
+        if length <= 0:
+            if allow_empty:
+                return {}
+            self.send_json({"error": "empty request body"}, 400)
+            return None
+        if length > limit:
+            self.send_json({"error": "request body too large"}, 413)
+            return None
+        try:
+            payload = json.loads(self.rfile.read(length).decode("utf-8", "replace"))
+        except ValueError:
+            self.send_json({"error": "invalid JSON"}, 400)
+            return None
+        if not isinstance(payload, dict):
+            self.send_json({"error": "invalid request"}, 400)
+            return None
+        return payload
+
+    def do_POST(self):
+        url = urlparse(self.path)
+        path = url.path
+        try:
+            if path == "/api/ai/chat":
+                return self.post_copilot_chat()
+            if path == "/api/ai/playground/chat":
+                return self.post_playground_chat()
+            if path == "/api/images/generate":
+                payload = self.read_payload(limit=64 * 1024)
+                if payload is None:
+                    return
+                return self.send_json(images.generate(payload))
+            if path == "/api/images/cancel":
+                payload = self.read_payload(limit=4096, allow_empty=True)
+                if payload is None:
+                    return
+                return self.send_json(images.cancel())
+            if path == "/api/images/delete":
+                payload = self.read_payload(limit=4096)
+                if payload is None:
+                    return
+                return self.send_json(images.delete(payload.get("name")))
+            return self.send_json({"error": "unknown endpoint"}, 404)
         except ai.AIError as error:
             return self.send_json({"error": str(error)}, 502 if not error.code or error.code >= 500 else error.code)
+        except images.ImageEngineError as error:
+            return self.send_json({"error": str(error)}, error.code or 502)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
         except Exception as error:
             return self.send_json({"error": f"{type(error).__name__}: {error}"}, 500)
 
+    def post_copilot_chat(self):
+        payload = self.read_payload()
+        if payload is None:
+            return
+        mode = payload.get("mode")
+        if mode not in ("chat", "diagnose", "explain"):
+            mode = "chat"
+        focus = payload.get("focus") if isinstance(payload.get("focus"), dict) else None
+        seconds = int(payload.get("range_seconds") or 1800)
+        seconds = min(max(seconds, 60), collector.HISTORY_SECONDS)
+        context, context_text = ai.build_context(COLLECTOR, INFO, mode, focus, seconds, traffic=TRAFFIC)
+        response, model = ai.prepare_chat(payload, context_text, mode)
+        self.relay_stream(response, {
+            "X-Cruscotto-Model": model or "",
+            "X-Cruscotto-Mode": mode,
+        })
+
+    def post_playground_chat(self):
+        payload = self.read_payload()
+        if payload is None:
+            return
+        response, info = chat.prepare_playground_chat(payload)
+        self.relay_stream(response, {
+            "X-Cruscotto-Model": info.get("model") or "",
+            "X-Cruscotto-Provider": info.get("provider") or "",
+        })
+
+    def relay_stream(self, response, headers):
+        """Relay an upstream OpenAI-style SSE stream to the client."""
         try:
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
             self.send_header("Connection", "close")
             self.send_header("X-Accel-Buffering", "no")
-            self.send_header("X-Cruscotto-Model", model or "")
-            self.send_header("X-Cruscotto-Mode", mode)
+            for key, value in (headers or {}).items():
+                self.send_header(key, value)
             self.end_headers()
             self.close_connection = True
             self.wfile.write(b": connected\n\n")

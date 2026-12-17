@@ -29,10 +29,10 @@ struct CopilotView: View {
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Theme.primary)
             VStack(alignment: .leading, spacing: 0) {
-                Text("Copilot")
+                Text("Copilot · machine diagnostics")
                     .font(Theme.sans(12.5, weight: .semibold))
                     .foregroundStyle(Theme.text)
-                Text("oMLX · local model")
+                Text("oMLX · reads live machine context")
                     .font(Theme.sans(9.5))
                     .foregroundStyle(Theme.muted2)
             }
@@ -205,7 +205,7 @@ struct CopilotView: View {
                 .disabled(!model.streaming && model.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .help(model.streaming ? "Stop generating" : "Send")
             }
-            Text(model.streaming ? "Streaming from the local model…" : "The model runs on the Mac mini.")
+            Text(model.streaming ? "Streaming from the local model…" : "Uses live machine context. Plain chat is in Playground.")
                 .font(Theme.mono(8.5))
                 .foregroundStyle(Theme.muted2)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -278,7 +278,7 @@ private struct MessageRow: View {
     }
 }
 
-private struct MessageText: View {
+struct MessageText: View {
     let text: String
 
     private enum Block {

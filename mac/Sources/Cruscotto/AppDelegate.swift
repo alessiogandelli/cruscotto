@@ -38,11 +38,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var copilotPrompt: String?
         var snapshotDelay: Double = 5
         var appearanceName: String?
+        var backgroundLaunch = false
         var arguments = Array(CommandLine.arguments.dropFirst())
         while let argument = arguments.first {
             arguments.removeFirst()
             if argument == "--dashboard" {
                 showDashboard = true
+            } else if argument == "--background" {
+                backgroundLaunch = true
             } else if argument == "--server", let value = arguments.first {
                 overrideURL = value
                 arguments.removeFirst()
@@ -102,7 +105,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 appearanceName = String(argument.dropFirst("--appearance=".count))
             }
         }
-        launchDashboard = (showDashboard || snapshot != nil)
+        // A normal launch (Finder, Dock, Spotlight) opens the dashboard. The
+        // login item passes --background so it only adds the menu bar item and
+        // the Dock icon; the dashboard opens when the user asks for it.
+        launchDashboard = showDashboard || snapshot != nil || !backgroundLaunch
         checkUpdatesFlag = checkUpdates
         installUpdateFlag = installUpdate
         self.copilotPrompt = copilotPrompt
@@ -199,6 +205,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false
+    }
+
+    /// Clicking the Dock icon, or reopening the app from Finder/Spotlight while
+    /// it runs in the background, must bring up the dashboard instead of doing
+    /// nothing.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        openDashboard()
+        return true
     }
 
     // MARK: - Actions

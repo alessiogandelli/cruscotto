@@ -93,6 +93,8 @@ cat > "$LA_DIR/com.cruscotto.menubar.plist" <<PLIST
         <string>/usr/bin/open</string>
         <string>-g</string>
         <string>$APP_DST</string>
+        <string>--args</string>
+        <string>--background</string>
     </array>
     <key>RunAtLoad</key>
     <true/>

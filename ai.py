@@ -602,6 +602,46 @@ def choose_model(requested=None, refresh=False):
     return max(regular, key=lambda m: (m.get("estimated_size") or 0)).get("id")
 
 
+def open_chat_stream(base_url, key, body, timeout=600):
+    """POST an OpenAI-compatible chat-completions body and return the stream.
+
+    Shared by the oMLX Copilot and the Playground proxy (which may target any
+    local server or the optional OpenAI fallback). Raises AIError with the
+    upstream message and HTTP code so callers can relay both faithfully.
+    """
+    headers = {"Content-Type": "application/json", "Accept": "text/event-stream"}
+    if key:
+        headers["Authorization"] = "Bearer " + key
+    request = Request(str(base_url).rstrip("/") + "/v1/chat/completions",
+                      data=json.dumps(body).encode(), method="POST", headers=headers)
+    try:
+        return urlopen(request, timeout=timeout)
+    except HTTPError as error:
+        detail = ""
+        try:
+            detail = error.read().decode("utf-8", "replace")[:400]
+        except Exception:
+            pass
+        message = detail
+        try:
+            payload_error = json.loads(detail)
+            err = payload_error.get("error")
+            if isinstance(err, dict):
+                message = err.get("message") or detail
+            elif isinstance(err, str):
+                message = err
+            else:
+                message = payload_error.get("detail") or detail
+        except (ValueError, AttributeError):
+            pass
+        if error.code == 401:
+            message = "The provider rejected the API key (401)."
+        raise AIError(str(message or error.reason), error.code) from error
+    except (URLError, OSError) as error:
+        reason = getattr(error, "reason", error)
+        raise AIError("Cannot reach the provider at %s: %s" % (base_url, reason)) from error
+
+
 def prepare_chat(payload, context_text, mode="chat"):
     """Validate the request and return (streaming response, chosen model)."""
     global _last_model
@@ -628,25 +668,7 @@ def prepare_chat(payload, context_text, mode="chat"):
         # it costs minutes because every reasoning token is generated at ~7 tok/s.
         "chat_template_kwargs": {"enable_thinking": thinking},
     }
-    key = api_key()
-    headers = {"Content-Type": "application/json", "Accept": "text/event-stream"}
-    if key:
-        headers["Authorization"] = "Bearer " + key
-    request = Request(BASE_URL + "/v1/chat/completions", data=json.dumps(body).encode(),
-                      method="POST", headers=headers)
-    try:
-        response = urlopen(request, timeout=600)
-    except HTTPError as error:
-        detail = ""
-        try:
-            detail = error.read().decode("utf-8", "replace")[:300]
-        except Exception:
-            pass
-        if error.code == 401:
-            detail = "oMLX rejected the API key (401)."
-        raise AIError(detail or str(error.reason), error.code) from error
-    except (URLError, OSError) as error:
-        raise AIError("Cannot reach oMLX at %s: %s" % (BASE_URL, getattr(error, "reason", error))) from error
+    response = open_chat_stream(BASE_URL, api_key(), body, timeout=600)
     _last_model = chosen
     return response, chosen
 

@@ -28,9 +28,13 @@ with plain ES modules and the vendored ECharts file.
 ## Security
 
 The server has **no authentication**. It exposes system metrics, the process
-list, service discovery and an AI chat proxy that uses the oMLX key stored on
-the machine. Never expose it to the internet or to an untrusted LAN: publish it
-on the tailnet only (`tailscale serve`), or keep it on loopback.
+list, service discovery, the AI chat proxies (Copilot and Playground) and the
+image-studio controls (generate, cancel, delete). It uses the oMLX key stored on
+the machine and, only if you configure one, an OpenAI key from the server
+environment; keys never reach the app. The Playground and Images endpoints
+change state (they spend GPU time and write or delete files). Never expose it to
+the internet or to an untrusted LAN: publish it on the tailnet only
+(`tailscale serve`), or keep it on loopback.
 
 ## Configuration
 
@@ -42,8 +46,13 @@ cp .env.example .env
 $EDITOR .env                 # server URL, release URL, optional GitHub repo
 ```
 
-The shell scripts read it; the Swift app does not need it (its server address
-is set from the app settings or by the install script).
+The shell scripts read it, and `server.py` loads it at startup for the optional
+settings below (a variable already present in the real environment wins). The
+Swift app does not need it (its server address is set from the app settings or
+by the install script). Relevant optional variables: `CRUSCOTTO_IMAGE_URL`
+(image-studio address, default `http://127.0.0.1:8899`), `OPENAI_API_KEY` /
+`CRUSCOTTO_OPENAI_API_KEY` and `OPENAI_BASE_URL` / `OPENAI_MODEL` for the
+optional Playground fallback. With no key the Playground stays entirely local.
 
 ## Run
 
@@ -72,29 +81,52 @@ SwiftUI + Swift Charts, and it reads the same JSON endpoints from `server.py`.
 The server is unchanged, so the browser dashboard and the app can be used at the
 same time.
 
-The app ships the shell, all seven views and the native Copilot:
+The app ships the shell, all nine views, the native Copilot, the Playground and
+Images:
 
-- **Menu bar**: `RAM 62% · 48°` next to a Mac mini symbol, updated every 5 s.
-  Right-click for the menu; left-click for the popover with RAM, temperature,
-  CPU, power, disk, network, health reasons and the top three processes. The
-  menu has **Open Dashboard** (native), **Browser dashboard (complete)** (the
-  same data in the browser), **Check for Updates…** and the server controls.
-- **Window**: all seven views are native. Overview, AI & Workloads, Resources,
-  Processes, Storage & Network, Services and History & Diagnostics. Processes
-  has search, category filter, sortable columns and a server-side detail sheet;
+- **Dock and menu bar**: it is a regular macOS app with a permanent Dock icon,
+  so it stays reachable from the Dock, ⌘-Tab and Spotlight even when the menu
+  bar is crowded or has a notch. A normal launch (or clicking the Dock icon)
+  opens the dashboard window; the login item starts it with `--background` so
+  at login it only adds the Dock icon and the menu bar item until asked. The
+  menu bar item is `RAM 62% · 48°` next to a Mac mini symbol, updated every
+  5 s: right-click for the menu, left-click for the popover with RAM,
+  temperature, CPU, power, disk, network, health reasons and the top three
+  processes. The menu has **Open Dashboard** (native), **Browser dashboard
+  (complete)** (the same data in the browser), **Check for Updates…** and the
+  server controls.
+- **Window**: all nine views are native, grouped in the sidebar. Monitor:
+  Overview, AI & Workloads, Resources, Processes, Storage & Network, Services.
+  AI Tools: Playground, Images. Analysis: History & Diagnostics. Processes has
+  search, category filter, sortable columns and a server-side detail sheet;
   Services has status filters and search; Storage & Network has volumes,
   interfaces, Tailscale peers and the live destination table; History shows
   peaks with the processes at each peak. The window opens at 1440x900 (minimum
   1080x700).
-- **Copilot**: the chat panel lives inside the window (sparkles button or the
-  menu). It streams the local model through the server's SSE proxy, with Chat,
-  Explain and Diagnose modes, an optional Think toggle, Markdown and code
-  blocks, and Stop. The conversation stays in memory and is never sent
-  anywhere.
+- **Copilot** (machine diagnostics): the chat panel lives inside the window
+  (sparkles button or the menu). It streams the local oMLX model through the
+  server's SSE proxy with machine context attached, with Chat, Explain and
+  Diagnose modes, an optional Think toggle, Markdown and code blocks, and Stop.
+  The conversation stays in memory and is never sent anywhere.
+- **Playground** (plain chat): a separate AI Tools view with a provider and
+  model picker, optional system prompt, temperature, max tokens, Clear and Stop.
+  It never attaches machine metrics, events or diagnostics and has no
+  Explain/Diagnose modes: that separation is deliberate. Providers are oMLX, any
+  local OpenAI-compatible server discovered by `inference.py`, and an optional
+  OpenAI entry that appears only when `OPENAI_API_KEY` (or
+  `CRUSCOTTO_OPENAI_API_KEY`) is set in the server environment. Nothing about the
+  Mac is added to the conversation in Playground.
+- **Images**: generates and manages images through the local image-studio API
+  (`CRUSCOTTO_IMAGE_URL`, default `http://127.0.0.1:8899`). Prompt, negative
+  prompt, model picker (Z-Image-Turbo, Qwen-Image 2.1 Turbo), size presets, steps
+  and seed; progress with step/percent/elapsed and live preview; Cancel; the
+  result with its metadata; and the gallery of generated images with delete.
+  image-studio stays untouched and owns the queue and the files; if it is not
+  running the view says so and reconnects. The server proxies its JSON and PNG
+  endpoints, so the app still talks to a single host.
 
 The app is only a client. The server address is a setting (⌘,): loopback on the
-Mac mini, the Tailscale address on another Mac. The menu bar item is an
-accessory app (`LSUIElement`), so there is no Dock icon.
+Mac mini, the Tailscale address on another Mac.
 
 ### Build and run
 
@@ -318,7 +350,8 @@ The panel on the right talks to the oMLX server already running on
 
 ## API
 
-Every endpoint is read-only except the chat proxy. JSON in, JSON out.
+Every endpoint is read-only except the chat proxies and the image actions.
+JSON in, JSON out.
 
 | Endpoint | Purpose |
 |---|---|
@@ -335,7 +368,17 @@ Every endpoint is read-only except the chat proxy. JSON in, JSON out.
 | `GET /api/ai/status` | oMLX health plus `providers[]` for every local OpenAI-compatible server found; vLLM providers carry `engine` (scraped `/metrics`) and `clients` (lsof connections). |
 | `GET /api/ai/models` | oMLX registry and `/v1/models` from the other providers, tagged with `provider`. |
 | `GET /api/ai/usage?range=today\|yesterday\|7d\|30d\|90d\|month` | oMLX usage counters. |
-| `POST /api/ai/chat` | Streaming SSE proxy to the local model. |
+| `GET /api/ai/providers` | Chat providers for the Playground: oMLX, discovered local servers, optional OpenAI. |
+| `POST /api/ai/chat` | Copilot streaming SSE proxy (machine context, Chat/Explain/Diagnose). |
+| `POST /api/ai/playground/chat` | Playground streaming SSE proxy: plain chat, no machine context, provider + model. |
+| `GET /api/images/status` | image-studio job snapshot through the proxy (`available`, `engine_url`, job fields). |
+| `GET /api/images/models` | Image models and descriptions from image-studio. |
+| `GET /api/images/gallery` | Generated images with `proxy_url` on this server. |
+| `GET /api/images/file/<name>` | PNG bytes proxied from image-studio (whitelisted names only). |
+| `GET /api/images/preview/<job>/<name>` | Live preview bytes proxied from image-studio. |
+| `POST /api/images/generate` | Start a generation in image-studio; 409 if one is already running. |
+| `POST /api/images/cancel` | Cancel the running generation. |
+| `POST /api/images/delete` | Delete one generated image and its metadata. |
 
 `/api/now`, `/api/history` and `/api/info` keep the shapes the old page used, so an
 existing client keeps working; the other endpoints are additive.
@@ -350,8 +393,11 @@ traffic.py          nettop per-socket counters, destinations, first-seen memory
 netinfo.py          ASN / organization / country / PTR lookups over DNS, cached
 ai.py               oMLX client, context builder, mode prompts, SSE passthrough
 inference.py        discover mlx_lm / vLLM Metal servers, probe /v1/models
+providers.py        unified chat-provider registry for Playground (local + optional OpenAI)
+chat.py             Playground plain-chat proxy (no machine context)
+images.py           client/proxy for the local image-studio API
 vllm_metrics.py     scrape vLLM /metrics, rates and percentiles, lsof clients
-server.py           stdlib HTTP server, JSON routes, chat proxy
+server.py           stdlib HTTP server, JSON routes, chat and image proxies
 mac/                native SwiftUI menu bar app
   Package.swift
   Sources/Cruscotto/ app shell, store, models, charts, views

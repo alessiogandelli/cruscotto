@@ -34,6 +34,10 @@ struct RootView: View {
                     AIView(store: store)
                 case .infra:
                     InfrastructureView(store: store)
+                case .playground:
+                    PlaygroundView(store: store)
+                case .images:
+                    ImagesView(store: store)
                 case .history:
                     HistoryView(store: store)
                 }
@@ -76,6 +80,7 @@ private struct SidebarView: View {
     let store: Store
 
     private let monitor: [AppView] = [.overview, .ai, .resources, .processes, .infra, .services]
+    private let tools: [AppView] = [.playground, .images]
     private let analysis: [AppView] = [.history]
 
     private var selection: Binding<AppView?> {
@@ -117,6 +122,12 @@ private struct SidebarView: View {
             List(selection: selection) {
                 Section("Monitor") {
                     ForEach(monitor) { view in
+                        Label(view.title, systemImage: view.symbol)
+                            .tag(view)
+                    }
+                }
+                Section("AI Tools") {
+                    ForEach(tools) { view in
                         Label(view.title, systemImage: view.symbol)
                             .tag(view)
                     }

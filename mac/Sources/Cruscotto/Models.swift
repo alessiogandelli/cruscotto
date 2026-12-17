@@ -293,6 +293,8 @@ enum AppView: String, CaseIterable, Identifiable {
     case processes
     case infra
     case services
+    case playground
+    case images
     case history
 
     var id: String { rawValue }
@@ -305,6 +307,8 @@ enum AppView: String, CaseIterable, Identifiable {
         case .processes: return "Processes"
         case .infra: return "Storage & Network"
         case .services: return "Services"
+        case .playground: return "Playground"
+        case .images: return "Images"
         case .history: return "History & Diagnostics"
         }
     }
@@ -317,6 +321,8 @@ enum AppView: String, CaseIterable, Identifiable {
         case .processes: return "Every process, with real CPU, footprint and ownership"
         case .infra: return "Volumes, interfaces and where TCP traffic goes"
         case .services: return "launchd agents, brew services and tracked processes"
+        case .playground: return "Plain chat with a local model — the machine diagnostics context is not sent"
+        case .images: return "Generate and manage images with the local image engine"
         case .history: return "Peaks, events and what ran at each peak"
         }
     }
@@ -329,6 +335,8 @@ enum AppView: String, CaseIterable, Identifiable {
         case .processes: return "list.bullet.rectangle"
         case .infra: return "internaldrive"
         case .services: return "shippingbox"
+        case .playground: return "bubble.left.and.bubble.right"
+        case .images: return "photo.on.rectangle"
         case .history: return "clock.arrow.circlepath"
         }
     }
