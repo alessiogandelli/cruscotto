@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let store: Store
     let actions = AppActions()
     let updater = Updater()
@@ -17,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let installUpdateFlag: Bool
     private let copilotPrompt: String?
     private let snapshotDelay: Double
+    private let appearanceOverride: NSAppearance?
     private let snapshotPath: String?
     private let fullSnapshotPath: String?
     private let popoverSnapshotPath: String?
@@ -30,11 +31,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         var popoverSnapshot: String?
         var settingsSnapshot: String?
         var initialView: String?
+        var initialRange: Int?
         var checkUpdates = false
         var installUpdate = false
         var openCopilot = false
         var copilotPrompt: String?
         var snapshotDelay: Double = 5
+        var appearanceName: String?
         var arguments = Array(CommandLine.arguments.dropFirst())
         while let argument = arguments.first {
             arguments.removeFirst()
@@ -70,6 +73,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 arguments.removeFirst()
             } else if argument.hasPrefix("--view=") {
                 initialView = String(argument.dropFirst("--view=".count))
+            } else if argument == "--range", let value = arguments.first {
+                initialRange = Int(value)
+                arguments.removeFirst()
+            } else if argument.hasPrefix("--range=") {
+                initialRange = Int(argument.dropFirst("--range=".count))
             } else if argument == "--check-updates" {
                 checkUpdates = true
             } else if argument == "--install-update" {
@@ -87,6 +95,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             } else if argument == "--snapshot-delay", let value = arguments.first {
                 snapshotDelay = Double(value) ?? 5
                 arguments.removeFirst()
+            } else if argument == "--appearance", let value = arguments.first {
+                appearanceName = value
+                arguments.removeFirst()
+            } else if argument.hasPrefix("--appearance=") {
+                appearanceName = String(argument.dropFirst("--appearance=".count))
             }
         }
         launchDashboard = (showDashboard || snapshot != nil)
@@ -94,6 +107,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         installUpdateFlag = installUpdate
         self.copilotPrompt = copilotPrompt
         self.snapshotDelay = snapshotDelay
+        if appearanceName == "light" {
+            appearanceOverride = NSAppearance(named: .aqua)
+        } else if appearanceName == "dark" {
+            appearanceOverride = NSAppearance(named: .darkAqua)
+        } else {
+            appearanceOverride = nil
+        }
         snapshotPath = snapshot
         fullSnapshotPath = fullSnapshot
         popoverSnapshotPath = popoverSnapshot
@@ -105,10 +125,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let initialView, let view = AppView(rawValue: initialView) {
             store.selectedView = view
         }
+        if let initialRange, TimeRange.all.contains(where: { $0.seconds == initialRange }) {
+            store.range = initialRange
+        }
         super.init()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if let appearanceOverride {
+            NSApp.appearance = appearanceOverride
+        }
         configureActions()
         if checkUpdatesFlag {
             runUpdateCli()
@@ -370,6 +396,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             viewMenu.addItem(item)
         }
         viewMenu.addItem(.separator())
+
+        let rangeMenu = NSMenu(title: "Time Range")
+        rangeMenu.identifier = NSUserInterfaceItemIdentifier("timeRangeMenu")
+        rangeMenu.delegate = self
+        for (index, range) in TimeRange.all.enumerated() {
+            let item = NSMenuItem(
+                title: range.title,
+                action: #selector(setTimeRangeAction(_:)),
+                keyEquivalent: String(index + 1)
+            )
+            item.keyEquivalentModifierMask = [.command, .option]
+            item.target = self
+            item.representedObject = range.seconds
+            rangeMenu.addItem(item)
+        }
+        let rangeItem = NSMenuItem(title: "Time Range", action: nil, keyEquivalent: "")
+        rangeItem.submenu = rangeMenu
+        viewMenu.addItem(rangeItem)
+        viewMenu.addItem(.separator())
+
         let refreshItem = NSMenuItem(title: "Refresh Now", action: #selector(refreshAction), keyEquivalent: "r")
         refreshItem.target = self
         viewMenu.addItem(refreshItem)
@@ -395,6 +441,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func refreshAction() {
         store.refresh()
+    }
+
+    @objc private func setTimeRangeAction(_ sender: NSMenuItem) {
+        guard let seconds = sender.representedObject as? Int else { return }
+        store.setRange(seconds)
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard menu.identifier == NSUserInterfaceItemIdentifier("timeRangeMenu") else { return }
+        for item in menu.items {
+            guard let seconds = item.representedObject as? Int else { continue }
+            item.state = store.range == seconds ? .on : .off
+        }
     }
 
     @objc private func jumpToView(_ sender: NSMenuItem) {

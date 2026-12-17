@@ -158,53 +158,21 @@ struct ProcessesView: View {
 
     private var toolbar: some View {
         HStack(spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.muted2)
-                TextField("Filter by name, user or path…", text: $model.searchText)
-                    .textFieldStyle(.plain)
-                    .font(Theme.sans(11))
-                    .foregroundStyle(Theme.text)
-            }
-            .padding(.horizontal, 8)
-            .frame(height: 26)
-            .background(
-                RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Theme.deep)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Theme.border, lineWidth: 1)
-            )
-            .frame(maxWidth: 320)
+            SearchField(text: $model.searchText, placeholder: "Filter by name, user or path…")
+                .frame(width: 280)
 
-            Menu {
-                Button("All categories") { model.setCategory("") }
-                if !model.categories.isEmpty { Divider() }
+            Picker("Category", selection: Binding(
+                get: { model.category },
+                set: { model.setCategory($0) }
+            )) {
+                Text("All Categories").tag("")
                 ForEach(model.categories) { item in
-                    Button(item.label) { model.setCategory(item.id) }
+                    Text(item.label).tag(item.id)
                 }
-            } label: {
-                HStack(spacing: 5) {
-                    Text(model.category.isEmpty
-                         ? "All categories"
-                         : (model.categories.first { $0.id == model.category }?.label ?? model.category))
-                        .font(Theme.sans(10.5))
-                        .foregroundStyle(Theme.text2)
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 8, weight: .medium))
-                        .foregroundStyle(Theme.muted2)
-                }
-                .padding(.horizontal, 8)
-                .frame(height: 26)
-                .background(
-                    RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Theme.surface)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Theme.border, lineWidth: 1)
-                )
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .controlSize(.small)
             .fixedSize()
 
             Button {
@@ -214,6 +182,7 @@ struct ProcessesView: View {
                     .font(.system(size: 11))
             }
             .buttonStyle(.borderless)
+            .controlSize(.small)
             .help("Refresh now")
 
             Spacer()

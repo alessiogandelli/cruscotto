@@ -133,10 +133,9 @@ final class DashboardWindowController: NSWindowController {
             defer: false
         )
         window.title = "Cruscotto"
-        window.appearance = NSAppearance(named: .darkAqua)
         window.minSize = NSSize(width: 1080, height: 700)
         window.titlebarAppearsTransparent = false
-        window.backgroundColor = NSColor(hex: 0x111318)
+        window.backgroundColor = .windowBackgroundColor
         window.isReleasedWhenClosed = false
         window.contentViewController = NSHostingController(
             rootView: AnyView(
@@ -183,8 +182,7 @@ final class SettingsWindowController: NSWindowController {
             defer: false
         )
         window.title = "Server"
-        window.appearance = NSAppearance(named: .darkAqua)
-        window.backgroundColor = NSColor(hex: 0x111318)
+        window.backgroundColor = .windowBackgroundColor
         window.isReleasedWhenClosed = false
         window.contentViewController = NSHostingController(
             rootView: AnyView(
@@ -220,8 +218,7 @@ final class UpdateWindowController: NSWindowController {
             defer: false
         )
         window.title = "Software Update"
-        window.appearance = NSAppearance(named: .darkAqua)
-        window.backgroundColor = NSColor(hex: 0x111318)
+        window.backgroundColor = .windowBackgroundColor
         window.isReleasedWhenClosed = false
         window.contentViewController = NSHostingController(
             rootView: AnyView(

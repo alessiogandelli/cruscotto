@@ -89,47 +89,24 @@ struct ServicesView: View {
         Panel("Detected services",
               subtitle: "launchd user agents, Homebrew services and known processes") {
             HStack(spacing: 8) {
-                ForEach(ServicesModel.Filter.allCases) { item in
-                    Button {
-                        model.filter = item
-                    } label: {
-                        Text(item.rawValue)
-                            .font(Theme.sans(10.5, weight: model.filter == item ? .semibold : .regular))
-                            .foregroundStyle(model.filter == item ? Theme.text : Theme.muted)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 4)
-                            .background(
-                                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                    .fill(model.filter == item ? Theme.elevated : Color.clear)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                    .strokeBorder(model.filter == item ? Theme.border : Color.clear, lineWidth: 1)
-                            )
-                    }
-                    .buttonStyle(.plain)
-                }
+                SegmentedControl(
+                    labels: ServicesModel.Filter.allCases.map(\.rawValue),
+                    selection: Binding(
+                        get: { ServicesModel.Filter.allCases.firstIndex(of: model.filter) ?? 0 },
+                        set: { index in
+                            guard ServicesModel.Filter.allCases.indices.contains(index) else { return }
+                            model.filter = ServicesModel.Filter.allCases[index]
+                        }
+                    ),
+                    accessibilityLabel: "Service filter"
+                )
+                .fixedSize()
                 Spacer()
-                HStack(spacing: 5) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 10))
-                        .foregroundStyle(Theme.muted2)
-                    TextField("Filter", text: $model.query)
-                        .textFieldStyle(.plain)
-                        .font(Theme.sans(10.5))
-                        .frame(width: 140)
-                }
-                .padding(.horizontal, 7)
-                .frame(height: 24)
-                .background(
-                    RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Theme.deep)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Theme.borderSoft, lineWidth: 1)
-                )
+                SearchField(text: $model.query, placeholder: "Filter services")
+                    .frame(width: 180)
                 if let date = Fmt.date(store.services?.generatedAt) {
                     Text("discovered \(Fmt.clock(date))")
-                        .font(Theme.mono(9))
+                        .font(Theme.sans(10.5))
                         .foregroundStyle(Theme.muted2)
                 }
             }
@@ -167,11 +144,9 @@ struct ServicesView: View {
             Text("Memory").frame(width: 76, alignment: .trailing)
             Text("Uptime").frame(width: 76, alignment: .trailing)
         }
-        .font(Theme.sans(9, weight: .semibold))
-        .tracking(0.6)
+        .font(Theme.sans(10.5, weight: .medium))
         .foregroundStyle(Theme.muted2)
-        .textCase(.uppercase)
-        .padding(.vertical, 5)
+        .padding(.vertical, 6)
     }
 
     private func row(_ service: ServiceEntry) -> some View {
@@ -271,8 +246,7 @@ private struct ServiceDetailSheet: View {
             Spacer(minLength: 0)
         }
         .padding(18)
-        .frame(width: 440, height: 300)
+        .frame(width: 460, height: 330)
         .background(Theme.bg)
-        .preferredColorScheme(.dark)
     }
 }

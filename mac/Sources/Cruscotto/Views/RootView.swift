@@ -16,7 +16,7 @@ struct RootView: View {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
                     Text("Loading system data…")
-                        .font(Theme.sans(11.5))
+                        .font(Theme.sans(12))
                         .foregroundStyle(Theme.muted)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
@@ -66,7 +66,6 @@ struct RootView: View {
             }
         }
         .background(Theme.bg)
-        .preferredColorScheme(.dark)
         .frame(minWidth: 1080, minHeight: 700)
     }
 }
@@ -79,15 +78,20 @@ private struct SidebarView: View {
     private let monitor: [AppView] = [.overview, .ai, .resources, .processes, .infra, .services]
     private let analysis: [AppView] = [.history]
 
+    private var selection: Binding<AppView?> {
+        Binding(
+            get: { store.selectedView },
+            set: { value in
+                if let value { store.selectedView = value }
+            }
+        )
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(spacing: 0) {
             HStack(spacing: 9) {
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(Theme.elevated)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .strokeBorder(Theme.border, lineWidth: 1)
-                    )
                     .overlay(
                         Image(systemName: "macmini")
                             .font(.system(size: 13, weight: .medium))
@@ -95,13 +99,13 @@ private struct SidebarView: View {
                     )
                     .frame(width: 28, height: 28)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("Control Center")
-                        .font(Theme.sans(12.5, weight: .semibold))
+                    Text("Cruscotto")
+                        .font(Theme.sans(13, weight: .semibold))
                         .foregroundStyle(Theme.text)
-                    Text("Mac mini".uppercased())
-                        .font(Theme.sans(9))
-                        .tracking(0.6)
-                        .foregroundStyle(Theme.muted2)
+                    Text(store.info?.displayName ?? "Mac mini")
+                        .font(Theme.sans(10.5))
+                        .foregroundStyle(Theme.muted)
+                        .lineLimit(1)
                 }
                 Spacer()
             }
@@ -110,82 +114,40 @@ private struct SidebarView: View {
 
             Rectangle().fill(Theme.borderSoft).frame(height: 1)
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 2) {
-                    SectionLabel(text: "Monitor")
-                        .padding(.horizontal, 12)
-                        .padding(.top, 12)
-                        .padding(.bottom, 5)
+            List(selection: selection) {
+                Section("Monitor") {
                     ForEach(monitor) { view in
-                        NavRow(store: store, view: view)
-                    }
-                    SectionLabel(text: "Analysis")
-                        .padding(.horizontal, 12)
-                        .padding(.top, 14)
-                        .padding(.bottom, 5)
-                    ForEach(analysis) { view in
-                        NavRow(store: store, view: view)
+                        Label(view.title, systemImage: view.symbol)
+                            .tag(view)
                     }
                 }
-                .padding(.horizontal, 8)
-                .padding(.bottom, 10)
+                Section("Analysis") {
+                    ForEach(analysis) { view in
+                        Label(view.title, systemImage: view.symbol)
+                            .tag(view)
+                    }
+                }
             }
-
-            Spacer(minLength: 0)
+            .listStyle(.sidebar)
+            .scrollContentBackground(.hidden)
 
             Rectangle().fill(Theme.borderSoft).frame(height: 1)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 7) {
                     Dot(tone: store.connected ? .ok : .crit, live: true)
                     Text(store.connected ? "Sampler live" : "Sampler offline")
-                        .font(Theme.sans(10.5))
+                        .font(Theme.sans(11))
                         .foregroundStyle(Theme.muted)
                 }
                 Text("\(store.now?.interval ?? 5) s interval · local only")
-                    .font(Theme.mono(9.5))
+                    .font(Theme.mono(10))
                     .foregroundStyle(Theme.muted2)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 14)
-            .padding(.vertical, 12)
+            .padding(.vertical, 11)
         }
-        .background(Theme.deep)
-    }
-}
-
-private struct NavRow: View {
-    let store: Store
-    let view: AppView
-
-    private var selected: Bool { store.selectedView == view }
-
-    var body: some View {
-        Button {
-            store.selectedView = view
-        } label: {
-            HStack(spacing: 9) {
-                Image(systemName: view.symbol)
-                    .font(.system(size: 13, weight: .regular))
-                    .frame(width: 17)
-                    .foregroundStyle(selected ? Theme.primary : Theme.muted)
-                Text(view.title)
-                    .font(Theme.sans(11.5, weight: .medium))
-                    .foregroundStyle(selected ? Theme.text : Theme.muted)
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-            }
-            .padding(.horizontal, 9)
-            .frame(height: 30)
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(selected ? Theme.elevated : Color.clear)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .strokeBorder(selected ? Theme.border : Color.clear, lineWidth: 1)
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
+        .background(.regularMaterial)
     }
 }
 
@@ -195,31 +157,32 @@ private struct TopBarView: View {
     let store: Store
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(store.selectedView.title)
                     .font(Theme.sans(15, weight: .semibold))
                     .foregroundStyle(Theme.text)
                 Text(store.selectedView.subtitle)
-                    .font(Theme.sans(10.5))
+                    .font(Theme.sans(11))
                     .foregroundStyle(Theme.muted)
                     .lineLimit(1)
             }
             Spacer(minLength: 10)
-            RangeSelector(store: store)
+            coverageNote
+            RangeControl(store: store)
             HStack(spacing: 10) {
                 HStack(spacing: 6) {
                     Dot(tone: store.connected ? .ok : (store.loading ? .warn : .crit))
                     Text(Fmt.clock(store.lastUpdate))
-                        .font(Theme.mono(10))
+                        .font(Theme.mono(11))
                         .foregroundStyle(Theme.text2)
                 }
                 HStack(spacing: 5) {
                     Text("up")
-                        .font(Theme.sans(10))
+                        .font(Theme.sans(11))
                         .foregroundStyle(Theme.muted2)
                     Text(Fmt.uptime(store.uptimeSeconds))
-                        .font(Theme.mono(10))
+                        .font(Theme.mono(11))
                         .foregroundStyle(Theme.text2)
                 }
             }
@@ -227,79 +190,41 @@ private struct TopBarView: View {
             Button {
                 store.copilotOpen.toggle()
             } label: {
-                Image(systemName: "sparkles")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(store.copilotOpen ? Theme.primary : Theme.muted)
-                    .frame(width: 24, height: 24)
-                    .background(
-                        RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .fill(store.copilotOpen ? Theme.primary.opacity(0.12) : Theme.surface)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .strokeBorder(store.copilotOpen ? Theme.primary.opacity(0.35) : Theme.border, lineWidth: 1)
-                    )
+                Label("Copilot", systemImage: "sparkles")
+                    .labelStyle(.iconOnly)
+                    .font(.system(size: 12, weight: .medium))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .tint(store.copilotOpen ? Color.accentColor : nil)
             .help("Copilot")
             Button {
                 store.refresh()
             } label: {
-                Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Theme.muted)
-                    .frame(width: 24, height: 24)
-                    .background(
-                        RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .fill(Theme.surface)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .strokeBorder(Theme.border, lineWidth: 1)
-                    )
+                Label("Refresh", systemImage: "arrow.clockwise")
+                    .labelStyle(.iconOnly)
+                    .font(.system(size: 12, weight: .medium))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.bordered)
+            .controlSize(.small)
             .help("Refresh now (⌘R)")
         }
         .padding(.horizontal, 22)
         .frame(height: 56)
-        .background(Theme.bg)
+        .background(.bar)
     }
-}
 
-private struct RangeSelector: View {
-    let store: Store
-
-    var body: some View {
-        HStack(spacing: 2) {
-            ForEach(TimeRange.all) { range in
-                Button {
-                    store.setRange(range.seconds)
-                } label: {
-                    Text(range.label)
-                        .font(Theme.mono(9.5, weight: .medium))
-                        .foregroundStyle(store.range == range.seconds ? Theme.text : Theme.muted)
-                        .padding(.horizontal, 8)
-                        .frame(height: 22)
-                        .background(
-                            RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                .fill(store.range == range.seconds ? Theme.elevated : Color.clear)
-                        )
-                }
-                .buttonStyle(.plain)
-                .help(Fmt.rangeLabel(range.seconds))
+    @ViewBuilder
+    private var coverageNote: some View {
+        if store.isWindowLimited, let since = store.historySince {
+            HStack(spacing: 4) {
+                Image(systemName: "clock")
+                Text("since \(Fmt.hhmm(since))")
             }
+            .font(Theme.sans(10.5))
+            .foregroundStyle(Theme.muted2)
+            .fixedSize()
+            .help("The archive is shorter than the selected range. It grows as samples accumulate.")
         }
-        .padding(2)
-        .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(Theme.surface)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .strokeBorder(Theme.border, lineWidth: 1)
-        )
-        .fixedSize()
     }
 }
-

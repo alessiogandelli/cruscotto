@@ -29,8 +29,7 @@ struct PopoverView: View {
             footer
         }
         .frame(width: 352)
-        .background(Theme.bg)
-        .preferredColorScheme(.dark)
+        .background(.regularMaterial)
     }
 
     // MARK: - Header
@@ -76,20 +75,19 @@ struct PopoverView: View {
         let temp = sample.cpuTemp
         return HStack(alignment: .top, spacing: 0) {
             VStack(alignment: .leading, spacing: 3) {
-                Text("RAM")
-                    .font(Theme.sans(9, weight: .semibold))
-                    .tracking(0.8)
+                Text("Memory")
+                    .font(Theme.sans(11, weight: .medium))
                     .foregroundStyle(Theme.muted2)
                 HStack(alignment: .firstTextBaseline, spacing: 3) {
                     Text(ram.value)
-                        .font(Theme.mono(25, weight: .semibold))
+                        .font(Theme.mono(26, weight: .semibold))
                         .foregroundStyle(Theme.text)
                     Text(ram.unit)
-                        .font(Theme.sans(10.5))
+                        .font(Theme.sans(11))
                         .foregroundStyle(Theme.muted)
                 }
                 Text("\(Fmt.pct(sample.memPressure)) of \(Fmt.bytes(sample.memTotal))")
-                    .font(Theme.mono(9))
+                    .font(Theme.mono(10))
                     .foregroundStyle(Theme.muted)
                 GaugeBar(
                     fraction: (sample.memPressure ?? 0) / 100,
@@ -101,23 +99,22 @@ struct PopoverView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 
             VStack(alignment: .leading, spacing: 3) {
-                Text("TEMP")
-                    .font(Theme.sans(9, weight: .semibold))
-                    .tracking(0.8)
+                Text("Temperature")
+                    .font(Theme.sans(11, weight: .medium))
                     .foregroundStyle(Theme.muted2)
                 HStack(alignment: .firstTextBaseline, spacing: 3) {
                     Text(temp.map { Fmt.integer($0) } ?? "—")
-                        .font(Theme.mono(25, weight: .semibold))
+                        .font(Theme.mono(26, weight: .semibold))
                         .foregroundStyle((temp ?? 0) >= 85 ? Theme.warning : Theme.text)
                     Text("°C")
-                        .font(Theme.sans(10.5))
+                        .font(Theme.sans(11))
                         .foregroundStyle(Theme.muted)
                 }
                 Text("GPU \(Fmt.temp(sample.gpuTemp))")
-                    .font(Theme.mono(9))
+                    .font(Theme.mono(10))
                     .foregroundStyle(Theme.muted)
                 Text("fan \(sample.fanRpm.map { Fmt.integer($0) } ?? "—") rpm")
-                    .font(Theme.mono(9))
+                    .font(Theme.mono(10))
                     .foregroundStyle(Theme.muted2)
             }
             .frame(width: 130, alignment: .leading)
@@ -147,26 +144,25 @@ struct PopoverView: View {
 
     private func miniStat(_ label: String, _ value: String, _ sub: String) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(label.uppercased())
-                .font(Theme.sans(8.5, weight: .semibold))
-                .tracking(0.6)
+            Text(label)
+                .font(Theme.sans(10, weight: .medium))
                 .foregroundStyle(Theme.muted2)
             Text(value)
-                .font(Theme.mono(12, weight: .medium))
+                .font(Theme.mono(13, weight: .medium))
                 .foregroundStyle(Theme.text2)
             Text(sub)
-                .font(Theme.mono(8.5))
+                .font(Theme.mono(10))
                 .foregroundStyle(Theme.muted)
                 .lineLimit(1)
         }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 7)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.surface)
+            RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.surface)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Theme.borderSoft, lineWidth: 1)
+            RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.borderSoft, lineWidth: 1)
         )
     }
 
@@ -174,16 +170,18 @@ struct PopoverView: View {
         HStack(spacing: 5) {
             ForEach(store.health.reasons.prefix(2)) { reason in
                 Text(reason.text)
-                    .font(Theme.sans(9.5))
+                    .font(Theme.sans(11))
                     .foregroundStyle(Theme.muted)
                     .lineLimit(1)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2.5)
                     .background(
-                        RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.white.opacity(0.015))
+                        RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous)
+                            .fill(Theme.subtleFill)
                     )
                     .overlay(
-                        RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Theme.borderSoft, lineWidth: 1)
+                        RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous)
+                            .strokeBorder(Theme.borderSoft, lineWidth: 1)
                     )
             }
             Spacer(minLength: 0)
@@ -193,23 +191,22 @@ struct PopoverView: View {
     private func topProcesses(_ sample: Sample) -> some View {
         let rows = Array((sample.processes ?? []).prefix(3))
         return VStack(alignment: .leading, spacing: 0) {
-            Text("TOP BY CPU")
-                .font(Theme.sans(8.5, weight: .semibold))
-                .tracking(0.7)
+            Text("Top by CPU")
+                .font(Theme.sans(10, weight: .medium))
                 .foregroundStyle(Theme.muted2)
-                .padding(.bottom, 2)
+                .padding(.bottom, 3)
             ForEach(rows) { row in
                 HStack(spacing: 6) {
                     Text(row.name)
-                        .font(Theme.mono(10))
+                        .font(Theme.sans(11))
                         .foregroundStyle(Theme.text2)
                         .lineLimit(1)
                     Spacer()
                     Text("\(Fmt.number(row.cpuPct, digits: 0))%")
-                        .font(Theme.mono(9.5))
+                        .font(Theme.mono(10))
                         .foregroundStyle(Theme.muted)
                 }
-                .padding(.vertical, 3)
+                .padding(.vertical, 4)
                 .overlay(alignment: .bottom) {
                     Rectangle().fill(Theme.borderSoft).frame(height: 1)
                 }
@@ -247,20 +244,11 @@ struct PopoverView: View {
             Button {
                 actions.openDashboard()
             } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "macwindow")
-                        .font(.system(size: 10, weight: .medium))
-                    Text("Dashboard")
-                        .font(Theme.sans(11, weight: .medium))
-                }
-                .foregroundStyle(Theme.bg)
-                .padding(.horizontal, 10)
-                .frame(height: 26)
-                .background(
-                    RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Theme.primary)
-                )
+                Label("Dashboard", systemImage: "macwindow")
+                    .font(Theme.sans(11.5, weight: .medium))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
             .keyboardShortcut("d", modifiers: .command)
 
             Spacer()
@@ -268,18 +256,11 @@ struct PopoverView: View {
             Button {
                 actions.openSettings()
             } label: {
-                Image(systemName: "gearshape")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.muted)
-                    .frame(width: 26, height: 26)
-                    .background(
-                        RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Theme.surface)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Theme.border, lineWidth: 1)
-                    )
+                Label("Settings", systemImage: "gearshape")
+                    .labelStyle(.iconOnly)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.borderless)
+            .controlSize(.small)
             .help("Server address and settings")
 
             Menu {
@@ -296,18 +277,11 @@ struct PopoverView: View {
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Theme.muted)
-                    .frame(width: 26, height: 26)
-                    .background(
-                        RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Theme.surface)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Theme.border, lineWidth: 1)
-                    )
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
-            .frame(width: 26)
+            .fixedSize()
+            .help("More")
         }
         .padding(.horizontal, 14)
         .frame(height: 46)

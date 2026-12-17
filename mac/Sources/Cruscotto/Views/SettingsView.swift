@@ -30,21 +30,13 @@ struct SettingsView: View {
             }
 
             VStack(alignment: .leading, spacing: 5) {
-                Text("ADDRESS")
-                    .font(Theme.sans(9, weight: .semibold))
-                    .tracking(0.8)
+                Text("Server address")
+                    .font(Theme.sans(11, weight: .medium))
                     .foregroundStyle(Theme.muted2)
                 TextField("http://127.0.0.1:8766", text: $model.url)
-                    .textFieldStyle(.plain)
-                    .font(Theme.mono(11))
-                    .padding(.horizontal, 9)
-                    .frame(height: 28)
-                    .background(
-                        RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Theme.deep)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Theme.border, lineWidth: 1)
-                    )
+                    .textFieldStyle(.roundedBorder)
+                    .font(Theme.mono(12))
+                    .controlSize(.regular)
                 HStack(spacing: 8) {
                     Button(model.testing ? "Testing…" : "Test") { test() }
                         .disabled(model.testing || model.url.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -55,7 +47,7 @@ struct SettingsView: View {
                     Spacer()
                     if let info = store.info {
                         Text("Current: \(info.displayName) · \(Fmt.clock(store.lastUpdate))")
-                            .font(Theme.mono(9))
+                            .font(Theme.mono(10))
                             .foregroundStyle(Theme.muted2)
                     }
                 }
@@ -107,14 +99,14 @@ struct SettingsView: View {
                 Button("Cancel") { closer.close() }
                     .keyboardShortcut(.cancelAction)
                 Button("Save") { save() }
+                    .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
                     .disabled(model.url.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
-        .padding(18)
-        .frame(width: 500, height: 400)
+        .padding(20)
+        .frame(width: 520, height: 420)
         .background(Theme.bg)
-        .preferredColorScheme(.dark)
         .onAppear {
             if model.url.isEmpty { model.url = store.serverURLString }
         }

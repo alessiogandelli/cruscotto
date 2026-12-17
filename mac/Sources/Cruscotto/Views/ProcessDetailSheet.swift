@@ -137,15 +137,13 @@ struct ProcessDetailSheet: View {
         }
         .frame(width: 580, height: 660)
         .background(Theme.bg)
-        .preferredColorScheme(.dark)
         .task { await model.load(store: store, pid: pid) }
     }
 
     private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title.uppercased())
-                .font(Theme.sans(9.5, weight: .semibold))
-                .tracking(0.8)
+            Text(title)
+                .font(Theme.sans(11, weight: .semibold))
                 .foregroundStyle(Theme.muted2)
             content()
         }

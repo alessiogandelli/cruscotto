@@ -81,6 +81,7 @@ struct ChartLine: Identifiable {
 /// instead of a misleading overlay.
 struct TimeSeriesChart: View {
     let series: HistorySeries
+    var xDomain: ClosedRange<Date>? = nil
     let lines: [ChartLine]
     var height: CGFloat = 200
     var areaBase: Double = 0
@@ -122,67 +123,80 @@ struct TimeSeriesChart: View {
     var body: some View {
         let data = prepared
         let hasData = data.contains { !$0.points.isEmpty }
-        Group {
-            if !hasData {
-                EmptyChartPlaceholder()
-            } else {
-                let chart = Chart {
-                    ForEach(data) { item in
-                        ForEach(item.points) { point in
-                            if item.line.area {
-                                AreaMark(
-                                    x: .value("Time", point.date),
-                                    yStart: .value("Base", areaBase),
-                                    yEnd: .value("Value", point.value)
-                                )
-                                .foregroundStyle(by: .value("Series", item.line.name))
-                                .opacity(0.22)
-                                .interpolationMethod(.monotone)
-                            }
-                            LineMark(x: .value("Time", point.date), y: .value("Value", point.value))
-                                .foregroundStyle(by: .value("Series", item.line.name))
-                                .lineStyle(StrokeStyle(lineWidth: item.line.width, lineCap: .round))
-                                .interpolationMethod(.monotone)
-                        }
+        let chart = Chart {
+            ForEach(data) { item in
+                ForEach(item.points) { point in
+                    if item.line.area {
+                        AreaMark(
+                            x: .value("Time", point.date),
+                            yStart: .value("Base", areaBase),
+                            yEnd: .value("Value", point.value)
+                        )
+                        .foregroundStyle(by: .value("Series", item.line.name))
+                        .opacity(0.22)
+                        .interpolationMethod(.monotone)
                     }
-                }
-                .chartLegend(.hidden)
-                .chartForegroundStyleScale(domain: lines.map(\.name), range: lines.map(\.color))
-                .chartXAxis {
-                    AxisMarks(values: .automatic(desiredCount: 4)) { value in
-                        AxisGridLine().foregroundStyle(Theme.border.opacity(0.4))
-                        AxisValueLabel {
-                            if let date = value.as(Date.self) {
-                                Text(Fmt.hhmm(date))
-                                    .font(Theme.mono(9))
-                                    .foregroundStyle(Theme.muted2)
-                            }
-                        }
-                    }
-                }
-                .chartYAxis {
-                    AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
-                        AxisGridLine().foregroundStyle(Theme.border.opacity(0.4))
-                        AxisValueLabel {
-                            if let number = value.as(Double.self) {
-                                Text(yLabel(number))
-                                    .font(Theme.mono(9))
-                                    .foregroundStyle(Theme.muted2)
-                            }
-                        }
-                    }
-                }
-                .transaction { $0.animation = nil }
-                .padding(.top, 6)
-
-                if let domain = yDomain {
-                    chart.chartYScale(domain: domain)
-                } else {
-                    chart
+                    LineMark(x: .value("Time", point.date), y: .value("Value", point.value))
+                        .foregroundStyle(by: .value("Series", item.line.name))
+                        .lineStyle(StrokeStyle(lineWidth: item.line.width, lineCap: .round))
+                        .interpolationMethod(.monotone)
                 }
             }
         }
-        .frame(height: height)
+        .chartLegend(.hidden)
+        .chartForegroundStyleScale(domain: lines.map(\.name), range: lines.map(\.color))
+        .chartXAxis {
+            AxisMarks(values: .automatic(desiredCount: 3)) { value in
+                AxisGridLine().foregroundStyle(Theme.border.opacity(0.4))
+                AxisValueLabel(anchor: value.index == value.count - 1 ? .topTrailing
+                               : (value.index == 0 ? .topLeading : .top)) {
+                    if let date = value.as(Date.self) {
+                        Text(Fmt.hhmm(date))
+                            .font(Theme.sans(9.5))
+                            .foregroundStyle(Theme.muted2)
+                    }
+                }
+            }
+        }
+        .chartYAxis {
+            AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
+                AxisGridLine().foregroundStyle(Theme.border.opacity(0.4))
+                AxisValueLabel {
+                    if let number = value.as(Double.self) {
+                        Text(yLabel(number))
+                            .font(Theme.sans(9.5))
+                            .foregroundStyle(Theme.muted2)
+                    }
+                }
+            }
+        }
+        .transaction { $0.animation = nil }
+        .padding(.top, 6)
+
+        scaled(chart)
+            .opacity(hasData ? 1 : 0.55)
+            .padding(.horizontal, 4)
+            .overlay {
+                if !hasData {
+                    Text("No samples in this window")
+                        .font(Theme.sans(11))
+                        .foregroundStyle(Theme.muted2)
+                }
+            }
+            .frame(height: height)
+    }
+
+    @ViewBuilder
+    private func scaled<Content: View>(_ content: Content) -> some View {
+        if let xDomain, let yDomain {
+            content.chartXScale(domain: xDomain).chartYScale(domain: yDomain)
+        } else if let xDomain {
+            content.chartXScale(domain: xDomain)
+        } else if let yDomain {
+            content.chartYScale(domain: yDomain)
+        } else {
+            content
+        }
     }
 }
 
@@ -232,6 +246,7 @@ struct StackedAreaChart: View {
     }
 
     let series: HistorySeries
+    var xDomain: ClosedRange<Date>? = nil
     let groups: [StackGroup]
     var height: CGFloat = 220
 
@@ -270,50 +285,65 @@ struct StackedAreaChart: View {
     }
 
     var body: some View {
-        Group {
-            if bands.isEmpty {
-                EmptyChartPlaceholder()
-            } else {
-                Chart(bands) { band in
-                    AreaMark(
-                        x: .value("Time", band.date),
-                        yStart: .value("Low", band.low),
-                        yEnd: .value("High", band.high)
-                    )
-                    .foregroundStyle(by: .value("Group", band.name))
-                    .opacity(0.4)
-                    .interpolationMethod(.monotone)
-                }
-                .chartLegend(.hidden)
-                .chartForegroundStyleScale(domain: groups.map(\.name), range: groups.map(\.color))
-                .chartXAxis {
-                    AxisMarks(values: .automatic(desiredCount: 4)) { value in
-                        AxisGridLine().foregroundStyle(Theme.border.opacity(0.4))
-                        AxisValueLabel {
-                            if let date = value.as(Date.self) {
-                                Text(Fmt.hhmm(date))
-                                    .font(Theme.mono(9))
-                                    .foregroundStyle(Theme.muted2)
-                            }
-                        }
+        let bands = bands
+        let chart = Chart(bands) { band in
+            AreaMark(
+                x: .value("Time", band.date),
+                yStart: .value("Low", band.low),
+                yEnd: .value("High", band.high)
+            )
+            .foregroundStyle(by: .value("Group", band.name))
+            .opacity(0.4)
+            .interpolationMethod(.monotone)
+        }
+        .chartLegend(.hidden)
+        .chartForegroundStyleScale(domain: groups.map(\.name), range: groups.map(\.color))
+        .chartXAxis {
+            AxisMarks(values: .automatic(desiredCount: 3)) { value in
+                AxisGridLine().foregroundStyle(Theme.border.opacity(0.4))
+                AxisValueLabel(anchor: value.index == value.count - 1 ? .topTrailing
+                               : (value.index == 0 ? .topLeading : .top)) {
+                    if let date = value.as(Date.self) {
+                        Text(Fmt.hhmm(date))
+                            .font(Theme.sans(9.5))
+                            .foregroundStyle(Theme.muted2)
                     }
                 }
-                .chartYAxis {
-                    AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
-                        AxisGridLine().foregroundStyle(Theme.border.opacity(0.4))
-                        AxisValueLabel {
-                            if let number = value.as(Double.self) {
-                                Text(Fmt.axisBytes(number))
-                                    .font(Theme.mono(9))
-                                    .foregroundStyle(Theme.muted2)
-                            }
-                        }
-                    }
-                }
-                .transaction { $0.animation = nil }
-                .padding(.top, 6)
             }
         }
-        .frame(height: height)
+        .chartYAxis {
+            AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
+                AxisGridLine().foregroundStyle(Theme.border.opacity(0.4))
+                AxisValueLabel {
+                    if let number = value.as(Double.self) {
+                        Text(Fmt.axisBytes(number))
+                            .font(Theme.sans(9.5))
+                            .foregroundStyle(Theme.muted2)
+                    }
+                }
+            }
+        }
+        .transaction { $0.animation = nil }
+        .padding(.top, 6)
+
+        scaled(chart)
+            .opacity(bands.isEmpty ? 0.55 : 1)
+            .overlay {
+                if bands.isEmpty {
+                    Text("No samples in this window")
+                        .font(Theme.sans(11))
+                        .foregroundStyle(Theme.muted2)
+                }
+            }
+            .frame(height: height)
+    }
+
+    @ViewBuilder
+    private func scaled<Content: View>(_ content: Content) -> some View {
+        if let xDomain {
+            content.chartXScale(domain: xDomain)
+        } else {
+            content
+        }
     }
 }

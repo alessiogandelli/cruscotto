@@ -86,14 +86,26 @@ struct AIView: View {
     private var content: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let status = model.status {
-                statStrip(status)
-                HStack(alignment: .top, spacing: 12) {
-                    modelPanel(status)
-                    serverPanel(status)
+                if let providers = status.providers, !providers.isEmpty {
+                    providersPanel(providers)
                 }
-                HStack(alignment: .top, spacing: 12) {
+                if status.available {
+                    if status.providers != nil {
+                        SectionLabel(text: "oMLX")
+                    }
+                    statStrip(status)
+                    HStack(alignment: .top, spacing: 12) {
+                        VStack(spacing: 12) {
+                            modelPanel(status)
+                            modelsPanel
+                        }
+                        VStack(spacing: 12) {
+                            serverPanel(status)
+                            usagePanel
+                        }
+                    }
+                } else {
                     modelsPanel
-                    usagePanel
                 }
                 memoryPanel
             } else if let error = model.error {
@@ -106,6 +118,19 @@ struct AIView: View {
                         .foregroundStyle(Theme.muted)
                 }
                 .padding(.top, 8)
+            }
+        }
+    }
+
+    private func providersPanel(_ providers: [AIProvider]) -> some View {
+        Panel("Inference providers", subtitle: "Local inference servers discovered on this machine") {
+            LazyVGrid(columns: [
+                GridItem(.flexible(), spacing: 12),
+                GridItem(.flexible(), spacing: 12),
+            ], spacing: 12) {
+                ForEach(providers) { provider in
+                    ProviderCard(provider: provider)
+                }
             }
         }
     }
@@ -229,21 +254,27 @@ struct AIView: View {
     }
 
     private var modelsPanel: some View {
-        Panel("Models installed", subtitle: "From the oMLX model registry") {
+        Panel("Models available", subtitle: "oMLX registry and OpenAI-compatible /v1/models") {
             if let error = model.modelsError {
                 ErrorNote(title: "Cannot list models", message: error)
             } else if model.models.isEmpty {
-                EmptyNote(text: "No models installed.")
+                EmptyNote(text: "No models reported by any provider.")
             } else {
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         ForEach(sortedModels) { entry in
                             HStack(spacing: 8) {
-                                Text(entry.id)
-                                    .font(Theme.mono(10.5))
-                                    .foregroundStyle(Theme.text2)
-                                    .lineLimit(1)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(entry.id)
+                                        .font(Theme.mono(10.5))
+                                        .foregroundStyle(Theme.text2)
+                                        .lineLimit(1)
+                                    Text(entry.provider ?? "oMLX")
+                                        .font(Theme.sans(9.5))
+                                        .foregroundStyle(Theme.muted2)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .help("\(entry.provider ?? "oMLX") · \(entry.id)")
                                 Chip(text: entry.modelType ?? entry.engineType ?? "—")
                                 Text(entry.contextLength.map { "\(Int($0 / 1024))K" } ?? "—")
                                     .font(Theme.mono(9.5))
@@ -261,7 +292,7 @@ struct AIView: View {
                         }
                     }
                 }
-                .frame(maxHeight: 240)
+                .frame(maxHeight: 260)
             }
         }
         .frame(maxWidth: .infinity)
@@ -325,8 +356,8 @@ struct AIView: View {
             ("Coding agents", sample?.memAgents, Theme.primary),
             ("System", sample?.memSystem, Theme.warning),
             ("Apps", sample?.memApp, Theme.success),
-            ("Other", sample?.memOther, Color(hex: 0x64748B)),
-            ("Unattributed", sample?.memUnattributed, Color(hex: 0x334155)),
+            ("Other", sample?.memOther, Theme.gray),
+            ("Unattributed", sample?.memUnattributed, Theme.gray2),
         ]
         let total = sample?.memTotal ?? entries.compactMap { $0.1 }.reduce(0, +)
         return Panel("Memory attribution", subtitle: "Footprint where available, resident memory otherwise") {
@@ -385,13 +416,139 @@ struct AIView: View {
 
     private func usageStat(_ label: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(label.uppercased())
-                .font(Theme.sans(8.5, weight: .semibold))
-                .tracking(0.5)
+            Text(label)
+                .font(Theme.sans(10, weight: .medium))
                 .foregroundStyle(Theme.muted2)
             Text(value)
-                .font(Theme.mono(13, weight: .medium))
+                .font(Theme.mono(14, weight: .semibold))
                 .foregroundStyle(Theme.text)
+        }
+    }
+}
+
+/// One local inference server: oMLX, MLX Metal or vLLM Metal.
+private struct ProviderCard: View {
+    let provider: AIProvider
+
+    private var available: Bool { provider.available == true }
+
+    private var modelText: String {
+        guard let model = provider.activeModel, !model.isEmpty else {
+            return "No model loaded"
+        }
+        if model.hasPrefix("/") {
+            return URL(fileURLWithPath: model).lastPathComponent
+        }
+        return model
+    }
+
+    private var uptime: Double? {
+        provider.uptimeS ?? provider.process?.uptimeS
+    }
+
+    private var memoryBytes: Double? {
+        provider.process?.rssBytes ?? provider.memory?.usedBytes
+    }
+
+    private var memoryText: String {
+        if provider.kind == "omlx",
+           let used = provider.memory?.usedBytes,
+           let max = provider.memory?.maxBytes, max > 0 {
+            return "\(Fmt.bytes(used)) / \(Fmt.bytes(max))"
+        }
+        return Fmt.bytes(memoryBytes)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 7) {
+                Circle()
+                    .fill(available ? Theme.success : Theme.critical)
+                    .frame(width: 7, height: 7)
+                Text(provider.name)
+                    .font(Theme.sans(13, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                if let version = provider.version, !version.isEmpty {
+                    Chip(text: version)
+                }
+                Spacer()
+                if let instances = provider.instances, instances.count > 1 {
+                    Chip(text: "\(instances.count) instances")
+                        .help(instances.joined(separator: "\n"))
+                }
+            }
+
+            HStack(spacing: 5) {
+                Image(systemName: "network")
+                    .font(.system(size: 10))
+                Text(provider.baseUrl ?? "—")
+                    .font(Theme.code(10.5))
+                    .textSelection(.enabled)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            .foregroundStyle(Theme.muted)
+
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("Model")
+                    .font(Theme.sans(10, weight: .medium))
+                    .foregroundStyle(Theme.muted2)
+                Text(modelText)
+                    .font(Theme.code(11))
+                    .foregroundStyle(Theme.text2)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(provider.activeModel ?? "")
+            }
+
+            HStack(alignment: .top, spacing: 16) {
+                metric("Uptime", Fmt.uptime(uptime))
+                metric("Memory", memoryText)
+                metric("CPU", Fmt.pct(provider.process?.cpuPct))
+                if provider.kind == "omlx" {
+                    metric("Requests", provider.totals?.requests.map(String.init) ?? "—")
+                    metric("Generation", provider.totals?.avgGenerationTps.map {
+                        "\(Fmt.number($0, digits: 1)) tok/s"
+                    } ?? "—")
+                } else {
+                    metric("Models", String(provider.models?.count ?? 0))
+                }
+            }
+
+            if let error = provider.error, !error.isEmpty {
+                Text(error)
+                    .font(Theme.sans(10))
+                    .foregroundStyle(Theme.critical)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if let notes = provider.notes, !notes.isEmpty {
+                Text(notes)
+                    .font(Theme.sans(9.5))
+                    .foregroundStyle(Theme.muted2)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.deep)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(available ? Theme.borderSoft : Theme.critical.opacity(0.3), lineWidth: 1)
+        )
+    }
+
+    private func metric(_ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(label)
+                .font(Theme.sans(9.5, weight: .medium))
+                .foregroundStyle(Theme.muted2)
+            Text(value)
+                .font(Theme.mono(11, weight: .medium))
+                .foregroundStyle(Theme.text2)
+                .lineLimit(1)
         }
     }
 }

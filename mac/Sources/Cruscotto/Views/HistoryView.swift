@@ -101,7 +101,7 @@ struct HistoryView: View {
             StatCell(label: "Samples", value: String(data.samples ?? 0),
                      sub: Text("in the selected window"))
             StatCell(label: "Window",
-                     value: Fmt.rangeLabel(data.seconds ?? store.range),
+                     value: TimeRange.title(for: data.seconds ?? store.range),
                      sub: Text("\(Fmt.clock(start)) – \(Fmt.clock(end))"))
             StatCell(label: "Peaks", value: String(data.peaks.count),
                      sub: Text("maxima and minima worth a look"))

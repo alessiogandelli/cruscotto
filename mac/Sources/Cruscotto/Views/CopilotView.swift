@@ -20,7 +20,7 @@ struct CopilotView: View {
             Rectangle().fill(Theme.borderSoft).frame(height: 1)
             composer
         }
-        .background(Theme.deep)
+        .background(.regularMaterial)
     }
 
     private var header: some View {
@@ -40,22 +40,22 @@ struct CopilotView: View {
             Button {
                 model.clear()
             } label: {
-                Image(systemName: "trash")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(Theme.muted)
-                    .frame(width: 22, height: 22)
+                Label("New conversation", systemImage: "trash")
+                    .labelStyle(.iconOnly)
+                    .font(.system(size: 11))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.borderless)
+            .controlSize(.small)
             .help("New conversation")
             Button {
                 store.copilotOpen = false
             } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(Theme.muted)
-                    .frame(width: 22, height: 22)
+                Label("Close Copilot", systemImage: "xmark")
+                    .labelStyle(.iconOnly)
+                    .font(.system(size: 11))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.borderless)
+            .controlSize(.small)
             .help("Close Copilot")
         }
         .padding(.horizontal, 12)
@@ -63,46 +63,32 @@ struct CopilotView: View {
     }
 
     private var modeRow: some View {
-        HStack(spacing: 5) {
-            ForEach(CopilotMode.allCases) { mode in
-                Button {
-                    model.mode = mode
-                } label: {
-                    Text(mode.label)
-                        .font(Theme.sans(10, weight: model.mode == mode ? .semibold : .regular))
-                        .foregroundStyle(model.mode == mode ? Theme.text : Theme.muted)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(
-                            RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                .fill(model.mode == mode ? Theme.elevated : Color.clear)
-                        )
-                }
-                .buttonStyle(.plain)
-            }
+        HStack(spacing: 10) {
+            SegmentedControl(
+                labels: CopilotMode.allCases.map(\.label),
+                selection: Binding(
+                    get: { CopilotMode.allCases.firstIndex(of: model.mode) ?? 0 },
+                    set: { index in
+                        guard CopilotMode.allCases.indices.contains(index) else { return }
+                        model.mode = CopilotMode.allCases[index]
+                    }
+                ),
+                accessibilityLabel: "Copilot mode"
+            )
+            .fixedSize()
             Spacer()
-            Button {
-                model.thinking.toggle()
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "brain")
-                        .font(.system(size: 9))
-                    Text("Think")
-                        .font(Theme.sans(9.5, weight: model.thinking ? .semibold : .regular))
-                }
-                .foregroundStyle(model.thinking ? Theme.purple : Theme.muted2)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 3)
-                .background(
-                    RoundedRectangle(cornerRadius: 4, style: .continuous)
-                        .fill(model.thinking ? Theme.purple.opacity(0.14) : Theme.surface)
-                )
+            Toggle(isOn: $model.thinking) {
+                Label("Think", systemImage: "brain")
+                    .font(Theme.sans(10.5))
             }
-            .buttonStyle(.plain)
+            .toggleStyle(.switch)
+            .controlSize(.mini)
+            .tint(Theme.purple)
+            .fixedSize()
             .help("Let the model reason first; slower on this machine")
         }
         .padding(.horizontal, 12)
-        .frame(height: 34)
+        .frame(height: 36)
     }
 
     private var conversation: some View {
@@ -208,21 +194,16 @@ struct CopilotView: View {
                         model.send(serverURL: store.serverURLString, rangeSeconds: store.range)
                     }
                 } label: {
-                    Image(systemName: model.streaming ? "stop.fill" : "arrow.up")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(model.streaming ? Theme.critical : Theme.text)
-                        .frame(width: 28, height: 28)
-                        .background(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(Theme.elevated)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .strokeBorder(Theme.border, lineWidth: 1)
-                        )
+                    Label(model.streaming ? "Stop" : "Send",
+                          systemImage: model.streaming ? "stop.fill" : "arrow.up")
+                        .labelStyle(.iconOnly)
+                        .font(.system(size: 12, weight: .semibold))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.borderedProminent)
+                .controlSize(.regular)
+                .tint(model.streaming ? Theme.critical : Color.accentColor)
                 .disabled(!model.streaming && model.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .help(model.streaming ? "Stop generating" : "Send")
             }
             Text(model.streaming ? "Streaming from the local model…" : "The model runs on the Mac mini.")
                 .font(Theme.mono(8.5))
@@ -257,12 +238,11 @@ private struct MessageRow: View {
             VStack(alignment: .leading, spacing: 6) {
                 if !message.reasoning.isEmpty {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("REASONING")
-                            .font(Theme.sans(8, weight: .semibold))
-                            .tracking(0.7)
+                        Text("Reasoning")
+                            .font(Theme.sans(10, weight: .medium))
                             .foregroundStyle(Theme.muted2)
                         Text(message.reasoning)
-                            .font(Theme.mono(9))
+                            .font(Theme.mono(10.5))
                             .foregroundStyle(Theme.muted2)
                             .lineLimit(6)
                     }

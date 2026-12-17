@@ -15,7 +15,6 @@ struct UpdateView: View {
         .padding(18)
         .frame(width: 520, height: 380)
         .background(Theme.bg)
-        .preferredColorScheme(.dark)
         .onAppear {
             switch updater.state {
             case .idle, .upToDate, .failed:
@@ -154,7 +153,6 @@ struct UpdateView: View {
                     updater.install()
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(Theme.primary)
                 .keyboardShortcut(.defaultAction)
                 Button("Later") { closer.close() }
                     .keyboardShortcut(.cancelAction)

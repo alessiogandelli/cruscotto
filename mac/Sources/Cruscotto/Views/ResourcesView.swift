@@ -11,8 +11,8 @@ struct ResourcesView: View {
         "agenti": Theme.primary,
         "sistema": Theme.warning,
         "app": Theme.success,
-        "other": Color(hex: 0x64748B),
-        "unattributed": Color(hex: 0x334155),
+        "other": Theme.gray,
+        "unattributed": Theme.gray2,
     ]
 
     var body: some View {
@@ -114,6 +114,7 @@ struct ResourcesView: View {
             ])
             TimeSeriesChart(
                 series: series,
+                xDomain: store.windowDomain,
                 lines: [
                     ChartLine(name: "CPU busy", key: "cpu_busy", color: Theme.primary, area: true),
                     ChartLine(name: "P cores", key: "pcpu_avg", color: Theme.purple, width: 1.0),
@@ -201,6 +202,7 @@ struct ResourcesView: View {
             ])
             StackedAreaChart(
                 series: series,
+                xDomain: store.windowDomain,
                 groups: [
                     .init(name: "AI model", key: "mem_model", color: categoryColors["modello"]!),
                     .init(name: "Agents", key: "mem_agents", color: categoryColors["agenti"]!),
@@ -245,6 +247,7 @@ struct ResourcesView: View {
             ChartLegend(items: [("CPU", Theme.critical), ("GPU", Theme.warning)])
             TimeSeriesChart(
                 series: series,
+                xDomain: store.windowDomain,
                 lines: [
                     ChartLine(name: "CPU", key: "cpu_temp", color: Theme.critical),
                     ChartLine(name: "GPU", key: "gpu_temp", color: Theme.warning),
@@ -272,6 +275,7 @@ struct ResourcesView: View {
             ])
             TimeSeriesChart(
                 series: series,
+                xDomain: store.windowDomain,
                 lines: [
                     ChartLine(name: "Wall", key: "power_wall", color: Theme.primary),
                     ChartLine(name: "CPU", key: "power_cpu", color: Theme.warning),

@@ -49,8 +49,8 @@ struct OverviewView: View {
                 EmptyNote(text: "No samples yet. The collector writes one every few seconds.")
             }
 
-            Text("Data sources: macmon, top, vm_stat, iostat, netstat, ps, launchctl, tailscale and the oMLX API. Sampled locally every \(store.now?.interval ?? 5) seconds and kept in memory for 24 hours. Values the machine cannot report are shown as —.")
-                .font(Theme.sans(9.5))
+            Text("Data sources: macmon, top, vm_stat, iostat, netstat, ps, launchctl, tailscale and the oMLX API. Sampled locally every \(store.now?.interval ?? 5) seconds and kept on disk for 24 hours. Values the machine cannot report are shown as —.")
+                .font(Theme.sans(10.5))
                 .foregroundStyle(Theme.muted2)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 2)
@@ -164,6 +164,7 @@ struct OverviewView: View {
         Panel("CPU & load", subtitle: "Busy percentage over the selected window") {
             TimeSeriesChart(
                 series: series,
+                xDomain: store.windowDomain,
                 lines: [
                     ChartLine(name: "CPU busy", key: "cpu_busy", color: Theme.primary, area: true),
                 ],
@@ -190,6 +191,7 @@ struct OverviewView: View {
             ])
             TimeSeriesChart(
                 series: series,
+                xDomain: store.windowDomain,
                 lines: [
                     ChartLine(name: "RAM used", key: "ram_used", color: Theme.success, area: true),
                     ChartLine(name: "Swap used", key: "swap_used", color: Theme.warning, width: 1.1),
@@ -207,6 +209,7 @@ struct OverviewView: View {
             ChartLegend(items: [("CPU", Theme.critical), ("GPU", Theme.warning)])
             TimeSeriesChart(
                 series: series,
+                xDomain: store.windowDomain,
                 lines: [
                     ChartLine(name: "CPU", key: "cpu_temp", color: Theme.critical, area: true),
                     ChartLine(name: "GPU", key: "gpu_temp", color: Theme.warning),
@@ -229,6 +232,7 @@ struct OverviewView: View {
             ChartLegend(items: [("Down", Theme.primary), ("Up", Theme.pink)])
             TimeSeriesChart(
                 series: series,
+                xDomain: store.windowDomain,
                 lines: [
                     ChartLine(name: "Down", key: "net_in_rate", color: Theme.primary, area: true),
                     ChartLine(name: "Up", key: "net_out_rate", color: Theme.pink),
@@ -245,6 +249,7 @@ struct OverviewView: View {
             ChartLegend(items: [("Disk I/O", Theme.cyan)])
             TimeSeriesChart(
                 series: series,
+                xDomain: store.windowDomain,
                 lines: [
                     ChartLine(name: "Disk I/O", key: "disk_io_mbs", color: Theme.cyan, area: true),
                 ],

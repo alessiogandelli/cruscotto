@@ -12,6 +12,7 @@ final class Store {
     var info: Info?
     var now: NowResponse?
     var history: HistorySeries?
+    var oldestTs: Double?
     var services: ServicesResponse?
 
     var range: Int = 1800
@@ -57,6 +58,37 @@ final class Store {
     /// History trimmed to the selected window, exactly like sliceSeries().
     var historyForRange: HistorySeries? {
         history?.sliced(to: Double(range))
+    }
+
+    /// End of the selected window, anchored to the newest sample the server has.
+    var windowEnd: Date {
+        if let ts = sample?.ts {
+            return Date(timeIntervalSince1970: ts / 1000)
+        }
+        if let time = now?.serverTime {
+            return Date(timeIntervalSince1970: time / 1000)
+        }
+        return Date()
+    }
+
+    /// The x axis always spans the selected range, even when the archive is
+    /// shorter: a 24-hour view stays a 24-hour view.
+    var windowDomain: ClosedRange<Date> {
+        let end = windowEnd
+        return end.addingTimeInterval(-Double(range))...end
+    }
+
+    /// Seconds of history actually available, from the server's oldest row.
+    var historyCoverage: TimeInterval? {
+        guard let oldestTs else { return nil }
+        return max(0, (windowEnd.timeIntervalSince1970 * 1000 - oldestTs) / 1000)
+    }
+
+    var historySince: Date? { Fmt.date(oldestTs) }
+
+    var isWindowLimited: Bool {
+        guard let coverage = historyCoverage else { return false }
+        return coverage + 120 < Double(range)
     }
 
     var subtleTitle: String {
@@ -122,6 +154,7 @@ final class Store {
         info = nil
         now = nil
         history = nil
+        oldestTs = nil
         services = nil
         failures = 0
         connected = false
@@ -215,6 +248,7 @@ final class Store {
             )
             guard generation == historyGeneration else { return }
             history = response.series
+            oldestTs = response.oldestTs
             historyError = nil
         } catch {
             guard generation == historyGeneration else { return }

@@ -17,6 +17,37 @@ struct AIStatusResponse: Decodable {
     let uptimeS: Double?
     let memory: AIMemory?
     let generatedAt: Double?
+    let providers: [AIProvider]?
+}
+
+/// One local inference server, normalised by inference.py. oMLX has rich
+/// counters; OpenAI-compatible servers (mlx_lm, vLLM) expose health and models.
+struct AIProvider: Decodable, Identifiable {
+    let id: String
+    let name: String
+    let kind: String?
+    let baseUrl: String?
+    let available: Bool?
+    let authenticated: Bool?
+    let error: String?
+    let version: String?
+    let activeModel: String?
+    let loadedModels: [String]?
+    let models: [String]?
+    let uptimeS: Double?
+    let process: AIProviderProcess?
+    let totals: AITotals?
+    let memory: AIMemory?
+    let notes: String?
+    let instances: [String]?
+}
+
+struct AIProviderProcess: Decodable {
+    let pid: Int?
+    let rssBytes: Double?
+    let cpuPct: Double?
+    let uptimeS: Double?
+    let command: String?
 }
 
 struct AIServerInfo: Decodable {
@@ -99,6 +130,9 @@ struct AIModel: Decodable, Identifiable {
     let contextLength: Double?
     let sourceRepoId: String?
     let pinned: Bool?
+    let provider: String?
+    let providerKind: String?
+    let providerId: String?
 }
 
 // MARK: - /api/ai/usage

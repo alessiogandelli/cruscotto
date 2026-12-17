@@ -212,6 +212,7 @@ struct ServicesResponse: Decodable {
 
 struct HistoryResponse: Decodable {
     let interval: Int?
+    let oldestTs: Double?
     let series: HistorySeries
 }
 
@@ -311,7 +312,7 @@ enum AppView: String, CaseIterable, Identifiable {
     var subtitle: String {
         switch self {
         case .overview: return "Live health of the machine at a glance"
-        case .ai: return "What the local model is doing"
+        case .ai: return "What the local models are doing"
         case .resources: return "CPU, memory, GPU, thermals and power in detail"
         case .processes: return "Every process, with real CPU, footprint and ownership"
         case .infra: return "Volumes, interfaces and where TCP traffic goes"
@@ -342,6 +343,17 @@ struct TimeRange: Identifiable, Hashable {
 
     var id: Int { seconds }
 
+    var title: String {
+        switch seconds {
+        case 300: return "Last 5 Minutes"
+        case 1800: return "Last 30 Minutes"
+        case 3600: return "Last Hour"
+        case 21600: return "Last 6 Hours"
+        case 86400: return "Last 24 Hours"
+        default: return Fmt.rangeLabel(seconds)
+        }
+    }
+
     static let all: [TimeRange] = [
         TimeRange(seconds: 300, label: "5m"),
         TimeRange(seconds: 1800, label: "30m"),
@@ -349,6 +361,10 @@ struct TimeRange: Identifiable, Hashable {
         TimeRange(seconds: 21600, label: "6h"),
         TimeRange(seconds: 86400, label: "24h"),
     ]
+
+    static func title(for seconds: Int) -> String {
+        all.first { $0.seconds == seconds }?.title ?? Fmt.rangeLabel(seconds)
+    }
 
     /// The server keeps seconds*2 and the view trims to the chosen window.
     static func historySeconds(for seconds: Int) -> Int {

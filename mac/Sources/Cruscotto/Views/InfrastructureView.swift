@@ -200,6 +200,8 @@ struct InfrastructureView: View {
                             Text(interface.kind ?? "—")
                                 .font(Theme.sans(10))
                                 .foregroundStyle(Theme.muted)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
                                 .frame(width: 92, alignment: .leading)
                             Text(interface.inet ?? interface.inet6 ?? "—")
                                 .font(Theme.mono(9.5))
@@ -238,8 +240,10 @@ struct InfrastructureView: View {
                             .lineLimit(1)
                         Spacer()
                         Text("\(state.peersOnline ?? 0) of \(state.peersTotal ?? 0) peers online · relay \(state.relay ?? "—")")
-                            .font(Theme.mono(9))
+                            .font(Theme.mono(10))
                             .foregroundStyle(Theme.muted2)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
                     }
                     KeyValueGrid(rows: [
                         ("Tailnet", state.tailnet ?? "—"),
@@ -352,11 +356,9 @@ struct InfrastructureView: View {
             Text("Out").frame(width: 78, alignment: .trailing)
             Text("Total").frame(width: 78, alignment: .trailing)
         }
-        .font(Theme.sans(9, weight: .semibold))
-        .tracking(0.6)
+        .font(Theme.sans(10.5, weight: .medium))
         .foregroundStyle(Theme.muted2)
-        .textCase(.uppercase)
-        .padding(.vertical, 4)
+        .padding(.vertical, 5)
     }
 
     private func destinationRow(_ destination: TrafficDestination) -> some View {
@@ -417,12 +419,11 @@ struct InfrastructureView: View {
 
     private func trafficStat(_ label: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(label.uppercased())
-                .font(Theme.sans(8, weight: .semibold))
-                .tracking(0.5)
+            Text(label)
+                .font(Theme.sans(10, weight: .medium))
                 .foregroundStyle(Theme.muted2)
             Text(value)
-                .font(Theme.mono(11, weight: .medium))
+                .font(Theme.mono(12, weight: .semibold))
                 .foregroundStyle(Theme.text)
         }
     }
