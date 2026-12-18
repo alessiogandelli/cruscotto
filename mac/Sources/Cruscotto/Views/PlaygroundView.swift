@@ -7,11 +7,18 @@ struct PlaygroundView: View {
     let store: Store
     @ObservedObject var model: PlaygroundModel
 
+    private struct Suggestion {
+        let text: String
+        let artifact: Bool
+    }
+
     private let suggestions = [
-        "Write a haiku about the sea.",
-        "Explain what a shell pipeline is in three sentences.",
-        "Suggest a name for a small hardware project.",
-        "Summarize the difference between TCP and UDP in a table.",
+        Suggestion(text: "Create an HTML artifact: a Pomodoro timer.", artifact: true),
+        Suggestion(text: "Create an HTML artifact: a landing page for a small coffee shop.", artifact: true),
+        Suggestion(text: "Write a haiku about the sea.", artifact: false),
+        Suggestion(text: "Explain what a shell pipeline is in three sentences.", artifact: false),
+        Suggestion(text: "Suggest a name for a small hardware project.", artifact: false),
+        Suggestion(text: "Summarize the difference between TCP and UDP in a table.", artifact: false),
     ]
 
     var body: some View {
@@ -448,16 +455,19 @@ struct PlaygroundView: View {
                 }
             }
             VStack(alignment: .leading, spacing: 6) {
-                ForEach(suggestions, id: \.self) { suggestion in
+                ForEach(Array(suggestions.enumerated()), id: \.offset) { _, suggestion in
                     Button {
-                        model.input = suggestion
+                        if suggestion.artifact { model.artifactMode = true }
+                        model.input = suggestion.text
                         model.send(serverURL: store.serverURLString)
                     } label: {
                         HStack(spacing: 7) {
-                            Image(systemName: "arrow.up.right")
+                            Image(systemName: suggestion.artifact
+                                  ? "chevron.left.forwardslash.chevron.right"
+                                  : "arrow.up.right")
                                 .font(.system(size: 8, weight: .medium))
-                                .foregroundStyle(Theme.muted2)
-                            Text(suggestion)
+                                .foregroundStyle(suggestion.artifact ? Theme.primary : Theme.muted2)
+                            Text(suggestion.text)
                                 .font(Theme.sans(11))
                                 .foregroundStyle(Theme.text2)
                                 .multilineTextAlignment(.leading)
@@ -517,9 +527,37 @@ struct PlaygroundView: View {
                 .padding(.top, 4)
 
                 HStack(spacing: 8) {
-                    Text("Enter to send · Shift+Enter newline")
+                    Button {
+                        model.artifactMode.toggle()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "chevron.left.forwardslash.chevron.right")
+                                .font(.system(size: 8, weight: .semibold))
+                            Text("HTML artifact")
+                                .font(Theme.sans(9.5, weight: .medium))
+                        }
+                        .foregroundStyle(model.artifactMode ? Theme.primary : Theme.muted)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(
+                            Capsule().fill(model.artifactMode ? Theme.primary.opacity(0.18) : Color.clear)
+                        )
+                        .overlay(
+                            Capsule().strokeBorder(
+                                model.artifactMode ? Theme.primary.opacity(0.5) : Theme.borderSoft,
+                                lineWidth: 1
+                            )
+                        )
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(model.streaming)
+                    .help("Ask for a self-contained HTML artifact, previewed inline in the answer")
+                    Text(model.artifactMode
+                         ? "Next reply will be a self-contained HTML artifact"
+                         : "Enter to send · Shift+Enter newline")
                         .font(Theme.mono(8.5))
-                        .foregroundStyle(Theme.muted2)
+                        .foregroundStyle(model.artifactMode ? Theme.primary.opacity(0.85) : Theme.muted2)
                         .lineLimit(1)
                     Spacer(minLength: 8)
                     Text(composerModelLabel)
@@ -646,7 +684,11 @@ private struct PlaygroundMessageRow: View {
                         }
                     }
                 } else {
-                    PlaygroundMarkdownView(text: message.content)
+                    PlaygroundMarkdownView(
+                        text: message.content,
+                        enableArtifacts: true,
+                        artifactIDPrefix: message.id.uuidString
+                    )
                         .padding(12)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(

@@ -116,6 +116,13 @@ final class PlaygroundModel: ObservableObject {
     @Published var streamStartedAt: Date?
     @Published var composerHeight: CGFloat = 46
     @Published var streamedChunks = 0
+    /// One-shot composer option: asks the model for a self-contained HTML
+    /// artifact. It is applied to the next send and then reset.
+    @Published var artifactMode = false
+
+    static let artifactInstruction = """
+    Produce the answer as a single self-contained HTML document inside one ```html fenced code block. Put all CSS and JavaScript inline. Do not use external resources: no CDN scripts or stylesheets, no remote fonts or images (inline data: URIs are fine). The document must render and work offline in a sandboxed preview.
+    """
 
     private var loadTask: Task<Void, Never>?
     private var streamTask: Task<Void, Never>?
@@ -393,7 +400,16 @@ final class PlaygroundModel: ObservableObject {
         let conversationID = conversations[index].id
         let providerID = provider.id
         let modelID = selectedModel
-        let system = systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        let baseSystem = systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        let system: String
+        if artifactMode {
+            system = baseSystem.isEmpty
+                ? PlaygroundModel.artifactInstruction
+                : baseSystem + "\n\n" + PlaygroundModel.artifactInstruction
+        } else {
+            system = baseSystem
+        }
+        artifactMode = false
         let temperature = self.temperature
         let maxTokens = self.maxTokens
         let thinking = self.thinking && provider.kind == "omlx"

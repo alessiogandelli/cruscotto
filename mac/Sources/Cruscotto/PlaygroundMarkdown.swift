@@ -5,10 +5,12 @@ import SwiftUI
 /// replace the Copilot renderer; that view stays exactly as it was.
 struct PlaygroundMarkdownView: View {
     let text: String
+    var enableArtifacts: Bool = false
+    var artifactIDPrefix: String = "md"
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ForEach(Array(Self.parse(text).enumerated()), id: \.offset) { _, block in
+            ForEach(Array(Self.parse(text).enumerated()), id: \.offset) { blockIndex, block in
                 switch block {
                 case .heading(let content, let level):
                     Text(Self.inline(content))
@@ -34,8 +36,18 @@ struct PlaygroundMarkdownView: View {
                             .textSelection(.enabled)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                case .code(let code, let language):
-                    codeBlock(code: code, language: language)
+                case .code(let code, let language, let closed):
+                    if enableArtifacts,
+                       let artifact = PlaygroundArtifact.make(
+                           source: code,
+                           language: language,
+                           id: "\(artifactIDPrefix)-\(blockIndex)",
+                           closed: closed
+                       ) {
+                        PlaygroundArtifactCard(artifact: artifact)
+                    } else {
+                        PlaygroundCodeBlock(code: code, language: language)
+                    }
                 case .list(let items, let ordered):
                     VStack(alignment: .leading, spacing: 4) {
                         ForEach(Array(items.enumerated()), id: \.offset) { index, item in
@@ -58,33 +70,6 @@ struct PlaygroundMarkdownView: View {
                 }
             }
         }
-    }
-
-    private func codeBlock(code: String, language: String?) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if let language, !language.isEmpty {
-                Text(language)
-                    .font(Theme.code(9))
-                    .foregroundStyle(Theme.muted2)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Theme.deep.opacity(0.7))
-            }
-            ScrollView(.horizontal, showsIndicators: false) {
-                Text(Self.highlighted(code))
-                    .font(Theme.code(10.5))
-                    .textSelection(.enabled)
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-        .background(Theme.deep)
-        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .strokeBorder(Theme.borderSoft, lineWidth: 1)
-        )
     }
 
     private func table(header: [String], rows: [[String]]) -> some View {
@@ -127,7 +112,7 @@ struct PlaygroundMarkdownView: View {
         case heading(String, Int)
         case paragraph(String)
         case quote(String)
-        case code(String, String?)
+        case code(String, String?, Bool)
         case list([String], Bool)
         case table([String], [[String]])
     }
@@ -204,8 +189,9 @@ struct PlaygroundMarkdownView: View {
                     code.append(lines[index])
                     index += 1
                 }
-                if index < lines.count { index += 1 }
-                blocks.append(.code(code.joined(separator: "\n"), language.isEmpty ? nil : language))
+                let closed = index < lines.count
+                if closed { index += 1 }
+                blocks.append(.code(code.joined(separator: "\n"), language.isEmpty ? nil : language, closed))
                 continue
             }
             if let (content, level) = headingMatch(raw) {
@@ -266,7 +252,7 @@ struct PlaygroundMarkdownView: View {
         return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
     }
 
-    private static func highlighted(_ code: String) -> AttributedString {
+    static func highlighted(_ code: String) -> AttributedString {
         let pattern = #"(?<comment>//.*$|#.*$)|(?<string>"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`)|(?<number>\b\d+(?:\.\d+)?\b)|(?<keyword>\b(?:func|let|var|if|else|for|while|return|import|struct|class|enum|switch|case|default|break|continue|true|false|nil|def|from|as|in|try|except|with|lambda|None|True|False|self|async|await|const|function|export|new|typeof|null|undefined|public|private|static|void|int|str|float|bool)\b)"#
         guard let regex = try? NSRegularExpression(pattern: pattern, options: [.anchorsMatchLines]) else {
             return AttributedString(code)
@@ -306,5 +292,39 @@ struct PlaygroundMarkdownView: View {
             append(ns.substring(from: cursor), color: Theme.text2)
         }
         return result
+    }
+}
+
+/// Fenced code block with an optional language label and lightweight
+/// highlighting. Shared by the Markdown renderer and the artifact card.
+struct PlaygroundCodeBlock: View {
+    let code: String
+    let language: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let language, !language.isEmpty {
+                Text(language)
+                    .font(Theme.code(9))
+                    .foregroundStyle(Theme.muted2)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Theme.deep.opacity(0.7))
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                Text(PlaygroundMarkdownView.highlighted(code))
+                    .font(Theme.code(10.5))
+                    .textSelection(.enabled)
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .background(Theme.deep)
+        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .strokeBorder(Theme.borderSoft, lineWidth: 1)
+        )
     }
 }

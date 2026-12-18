@@ -114,7 +114,14 @@ Images:
   centered conversation with Markdown, tables, lists and syntax-highlighted
   code; a bottom composer with Enter to send, Shift+Enter for a newline,
   auto-growing input, Send/Stop, elapsed time and token/tok/s metadata when the
-  provider reports usage. A collapsible settings popover holds system prompt,
+  provider reports usage. Fenced `html`/`svg` blocks (or untagged full HTML
+  documents) render inline as artifacts: a card with Preview/Code toggle,
+  reload, copy and an expanded viewer (Save `.html`/`.svg`, Open in browser,
+  Esc to close). Previews run JavaScript in a `WKWebView` with a non-persistent
+  data store and external `http`/`https` requests blocked, so artifacts must be
+  self-contained. The composer's "HTML artifact" button adds a one-shot system
+  instruction requesting a single self-contained HTML file; two empty-state
+  suggestions create artifacts directly. A collapsible settings popover holds system prompt,
   temperature, max tokens and the oMLX-only Think toggle. Conversations are
   saved on this Mac (`~/Library/Application Support/Cruscotto/playground.json`)
   with new/rename/delete/history, and survive switching sections. It never
